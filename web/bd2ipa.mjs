@@ -66,8 +66,8 @@ Patch a decrypted Brown Dust 2 .ipa so it loads iBD2ModManager's loader on iPhon
   --no-memory-entitlement    do not add ${MEMORY_ENTITLEMENT} (skips the signing step)
   -h, --help                 show this help
 
-The new IPA is unsigned: sign and install it with your sideloading tool (AltStore, SideStore, Sideloadly, TrollStore
-or zsign). Running it again on its own output is safe. Needs Node.js ${MIN_NODE} or newer, or Bun.`;
+The new IPA is unsigned: sign and install it with AltStore or TrollStore, which keep the raised memory limit.
+Running it again on its own output is safe. Needs Node.js ${MIN_NODE} or newer, or Bun.`;
 
 class UsageError extends Error {}
 

@@ -1,0 +1,6 @@
+// Clang module exposing the core's C API (core/bd2ml.h) to the Swift UI as `import CBD2ML`.
+// Found through `-I ui/CBD2ML`, the folder build.sh passes for every module.modulemap under ui/.
+module CBD2ML [system] {
+    header "shim.h"
+    export *
+}

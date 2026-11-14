@@ -1,0 +1,6 @@
+# The paths the mod manager opens (ui/Sources/Entry.swift). They lead to where the project is hosted, so a manager that
+# is already installed still finds the repository and the releases after the hosting moved. Change them here, and the
+# repository link in the footer of index.html with them. GitLab Pages serves this site under /iBD2ModManager, and every
+# rule has to name that path.
+/iBD2ModManager/source https://gitlab.com/bronya0x25/iBD2ModManager 302
+/iBD2ModManager/release/:tag https://gitlab.com/bronya0x25/iBD2ModManager/-/releases/:tag 302

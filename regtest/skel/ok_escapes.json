@@ -1,0 +1,7 @@
+﻿{ "skeleton": { "spine": "4.1.11", "hash": "123", "x": -0, "y": -0.0, "width": 1e3, "height": 1E-2, "fps": 16777217 },
+  "bones": [ { "name": "röot 😀 \"q\" \\ \/ \n", "x": 0.1, "y": 0.30000000000000004, "length": 12345678901234567890, "rotation": Infinity, "scaleX": -Infinity, "scaleY": NaN, "shearX": 1e400, "shearY": 4.9e-324 } ],
+  "slots": [ { "name": "sA", "bone": "röot 😀 \"q\" \\ \/ \n", "attachment": "a\tb" } ],
+  "skins": [ { "name": "default", "attachments": { "sA": { "a\tb": { "name": "a\tb", "path": "pé", "x": 123456789.123, "y": 0.000001234 } } } } ],
+  "animations": { "anim": { "slots": { "sA": { "attachment": [ { "time": 0, "name": "a\tb" } ] } } } },
+  "events": {}
+}

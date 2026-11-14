@@ -1,0 +1,31 @@
+# Publishes the in-browser patcher on GitLab Pages: https://bronya0x25.gitlab.io/iBD2ModManager/
+#
+# The one job builds the site with tools/site.sh: web/ (without web/test/ and the command-line wrapper web/bd2ipa.mjs),
+# the iOS loader of the newest published release beside the page as libbd2modloader.dylib, checked against that
+# release's SHA256SUMS, and versions.json, the releases with their notes, for the manager's update check and the
+# page's version line. Before the first release the page is published alone and asks for the dylib.
+#
+# It runs when a push to main changes the page or what builds it, and when it is started by hand. A release is
+# published after its tag is pushed, so the run that picks up a new release is started by hand (docs/RELEASING.md):
+#   glab ci run --branch main
+#
+# Once per project: Settings > General > Visibility > Pages: Everyone, and Deploy > Pages: "Use unique domain" off.
+pages:
+  image: node:22-alpine
+  variables:
+    GIT_DEPTH: "0"   # every tag, for versions.json
+  before_script:
+    - apk add --no-cache bash curl git unzip
+  script:
+    - tools/site.sh --out public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+      changes:
+        - web/**/*
+        - tools/site.sh
+        - tools/versions_json.mjs
+        - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")

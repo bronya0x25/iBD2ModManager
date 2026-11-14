@@ -1,0 +1,37 @@
+ge window UIWindow, 932x430)
+[09:22:14] BD2ModLoader 0.5.2 starting (pid 17074)
+[09:22:14] [ui] bootstrap (BD2ModManagerUI 0.4.0, ⌘⇧M / floating button / 3-finger triple-tap)
+[09:22:16] scan: 12 mod(s) registered
+[09:22:19] [ui] core ready; overlay follows once the game window is up and the first Spine asset loaded
+[09:22:23] char000101: MISSING atlas page char000101_2.png (warning)
+[09:22:53] [ui] panel opened
+[09:22:54] [ui] panel closed (backdrop tap at (884,121))
+2026-11-05 20:41:50.120 I main ==== session start: BD2ModLoader 0.6.13 (api 13), game 2.38.11 (238011), macOS 27.0.1 (26A434), device iPad13,1 / iPad13,1, pid 8123 ====
+2026-11-05 20:41:50.121 I main [ui] bootstrap (BD2ModManagerUI 0.6.13, ⌘⇧M / floating button / 3-finger triple-tap)
+2026-11-05 20:41:52.400 I bg   texture bake: pass 1 started (12 page(s))
+2026-11-05 20:41:53.811 W main [char061305] atlas page char061305_3.png missing; the game's page stays
+2026-11-05 20:41:54.002 E main [ui] import: Summer.7z failed: the archive is damaged
+2026-11-05 20:42:10.500 I main [ui] panel opened
+2026-11-06 10:31:15.480 I [main] boot:   ==== session start: iBD2ModManager 0.6.14 (api 16, build 4C1E2A77-0D6B-3F5E-9A41-2B7C9D0E1F23), game 2.38.11 (238011), macOS 27.0.1 (26A434), device iPad13,1 / iPad,6, pid 9411, tz +00:00, data mode ====
+2026-11-06 10:31:15.481 W [main] boot:   previous session (pid 8123): last log line 2026-11-05 20:42:10.500; last memory row 2026-11-05 20:42:08: footprint 2911 MiB, peak 2950 MiB, ended in the foreground without going to the background or quitting: a memory kill or a crash (memory.csv has its last rows)
+2026-11-06 10:31:15.482 I [main] ui:     bootstrap: UI 0.6.14; the panel opens with the floating button (shown), the shortcut cmd+shift+m and the three-finger gesture double_tap
+2026-11-06 10:31:15.490 I [main] compat: keychain: shim installed on PlayTools.PlayKeychain
+2026-11-06 10:31:15.520 I [main] mods:   scan: 3 in use, 4 folder(s), 1 off, 1 target(s) with several folders; registry 8c1f03aa (4 ms)
+2026-11-06 10:31:17.903 I [main] boot:   settings: texture_budget_mb=auto(1024) vanilla_pages=unload bake_pages=on bake_parallel=4 astc_block=4x4 convert_skel=on trim_mb=auto(2800; stock limit ~3400 MiB estimated from 8.0 GiB of RAM); markers: none; game language en
+2026-11-06 10:31:17.910 I [main] boot:   ready in 2.4 s: hooks 8/8, scene rules active, mods 3 in use (4 folder(s), 1 off), budget 1024 MiB (automatic), skeletons converted to binary
+2026-11-06 10:31:18.002 I [main] ui:     overlay: core ready; installed once the game window is up and the first Spine asset loaded (at most 20 s)
+2026-11-06 10:31:21.337 I [main] load:   char000101 'Pack A/char000101': skeleton binary (baked); atlas 1 page: 1 cached; rules 0; 17009 KiB in 36 ms (read 14, upload 0); footprint 1957 MiB
+2026-11-06 10:31:21.340 I [main] spine:  char000101: replaced by 'Pack A/char000101' via SkeletonGraphic
+2026-11-06 10:31:21.612 W [main] load:   char061305 'Other/char061305': page 'char061305_3.png': ImageIO could not decode it; ImageConversion.LoadImage used (no padding for this page)
+2026-11-06 10:31:22.004 I [bg]   bake:   pass 1: nothing to do (0 page(s), 3 JSON skeleton(s) of 4 mod(s) cached; checked in 5 ms)
+2026-11-06 10:31:23.118 I [main] ui:     overlay: installed on scene 21DD9E73-7C7C-4BC0-8884-4710AFCDFC32 (game window UIWindow, 932x430; 7.6 s after start)
+2026-11-06 10:31:40.250 W [main] mem:    warning #1 from iOS: footprint 2911 MiB, peak 2950; device free 120, inactive 800, compressor 300, wired 900 MiB
+2026-11-06 10:31:41.004 I [main] ui:     panel: opened
+2026-11-06 10:31:45.771 I [main] import: 'Summer Pack.7z' (7z) -> 'mods/Summer Pack' (37 files; 2 mod(s): char000301, illust_dating3)
+2026-11-06 10:31:45.790 E [main] import: 'Broken.zip': failed: char000401.png: checksum mismatch, the archive is damaged (ZipError 4)
+2026-11-06 10:31:46.012 I [main] chars:  database: reloaded (rescan, 12 ms): game 2.38.11 · catalog 82ad6bcb, 611 costume(s)
+2026-11-06 10:31:47.300 I [main] mods:   char000301 'Summer Pack/char000301': switched on
+2026-11-06 10:31:47.512 W [main] scene:  illust_dating3 'Summer Pack/illust_dating3': 2 object(s) not found: Canvas/Bg, Canvas/Fx
+2026-11-06 10:31:52.900 I [main] ui:     panel: closed (escape)
+2026-11-06 10:31:53.000 I [main] future: a line of an area a newer build added
+2026-11-06 10:31:53.100 I [main] mods:   名前 'フォルダ/中文': in use

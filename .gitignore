@@ -1,0 +1,15 @@
+# optional extension and local material, not in this repository
+/core/private
+/ui/Sources/Private
+/private/
+# build output, phone runs, backups, scratch
+out/
+release/
+*.bak-*
+*.log
+*.log.1
+*.csv
+*.ipa
+*.ips
+.DS_Store
+tools/__pycache__/

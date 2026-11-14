@@ -1,0 +1,1 @@
+{"skeleton": {"spine": "4.1.1"}, "bones": [{"name": "root"}], "slots": [{"name": "s", "bone": "root"}], "skins": [{"name": "default", "attachments": {"s": {"m": {"type": "mesh", "uvs": [0,0,1,0,1,1], "triangles": [0, 1, 70000], "vertices": [0,0,1,0,1,1]}}}}]}

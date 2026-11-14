@@ -24,17 +24,62 @@ function formatSize(n) {
 
 const isMachO = (b) => b.length > 4 && b[0] === 0xcf && b[1] === 0xfa && b[2] === 0xed && b[3] === 0xfe;
 
-async function fetchLoader() {
+// The loader beside the page is a few megabytes, so its download is shown: as a line under the heading, and in the
+// IPA's card when the IPA was chosen before the loader arrived. `onProgress(received, total)` runs per chunk
+// (total 0: the size is not known).
+async function fetchLoader(onProgress) {
   try {
     const r = await fetch(LOADER_URL, { cache: "no-cache" });
     if (!r.ok) return null;
-    const b = new Uint8Array(await r.arrayBuffer());
+    let b;
+    if (r.body && r.body.getReader) {
+      const total = Number(r.headers.get("content-length")) || 0;
+      const reader = r.body.getReader();
+      const chunks = [];
+      let received = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        onProgress(received, total);
+      }
+      b = new Uint8Array(received);
+      let at = 0;
+      for (const c of chunks) { b.set(c, at); at += c.length; }
+    } else {
+      b = new Uint8Array(await r.arrayBuffer());
+    }
     return isMachO(b) ? b : null;
   } catch (e) {
     return null;   // not hosted here (or offline): the user picks it
   }
 }
-const loaderReady = fetchLoader().then((b) => { if (b) dylib = b; });
+
+let ownLoader = false;      // the user chose the loader file
+let loaderLoading = true;   // the download of the loader beside the page is still running
+let loaderShare = null;     // 0..1 of it, null while the size is not known
+function showLoaderWait() {
+  const pct = loaderShare === null ? "" : ` ${Math.round(loaderShare * 100)}%`;
+  $("loader-wait-text").textContent = `Downloading the mod loader…${pct}`;
+  $("loader-wait-step").textContent = `Downloading the mod loader${pct}`;
+  const bar = $("loader-bar");
+  if (loaderShare === null) bar.removeAttribute("value"); else bar.value = loaderShare * 100;
+}
+// the line under the heading only when the download is not over at once (no flash on a fast connection, or when the
+// page has no loader at all)
+const loaderWaitTimer = setTimeout(() => { if (loaderLoading) $("loader-wait").hidden = false; }, 400);
+const loaderReady = fetchLoader((received, total) => {
+  loaderShare = total ? Math.min(1, received / total) : null;
+  showLoaderWait();
+}).then((b) => {
+  if (b && !ownLoader) dylib = b;
+  loaderLoading = false;
+  clearTimeout(loaderWaitTimer);
+  $("loader-wait").hidden = true;
+  showVersion();
+  if (!$("ready").hidden) updateReady();
+});
 
 // versions.json (written by the site deploy): the version of the loader beside the page. Shown only while that
 // loader is the one in use, so a loader the user chose never gets a version it may not have.
@@ -51,7 +96,6 @@ fetch("versions.json", { cache: "no-cache" })
   })
   .catch(() => {});
 
-let ownLoader = false;      // the user chose the loader file
 function showVersion() {
   const known = loaderVersion && dylib && !ownLoader;
   $("version").hidden = !known;
@@ -68,15 +112,19 @@ async function chooseIpa(file) {
   ipaFile = file;
   $("ipa-name").textContent = file.name;
   $("ipa-size").textContent = formatSize(file.size);
-  await loaderReady;
   updateReady();
   show("ready");
 }
 
+// The IPA's card: Patch when there is a loader, the download's progress while the page's loader is still coming, and
+// the request for a loader file when the page has none.
 function updateReady() {
-  const needLoader = !dylib;
+  const waiting = !dylib && loaderLoading;
+  const needLoader = !dylib && !loaderLoading;
+  $("loader-wait-card").hidden = !waiting;
   $("loader-ask").hidden = !needLoader;
-  $("patch").hidden = needLoader;
+  $("patch").hidden = !dylib;
+  if (waiting) showLoaderWait();
 }
 
 async function chooseLoader(file) {

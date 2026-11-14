@@ -15,6 +15,7 @@
     <h1>Patch Brown Dust 2 for iBD2ModManager</h1>
     <p class="lead">Choose your decrypted Brown Dust 2 IPA. This page adds the mod manager and gives you a new IPA to install with your sideloading app.</p>
     <p class="version" id="version" hidden></p>
+    <p class="version loader-wait" id="loader-wait" hidden><span class="spinner"></span><span id="loader-wait-text">Downloading the mod loader…</span></p>
   </header>
 
   <section id="start" class="card">
@@ -32,6 +33,10 @@
         <p class="file-size" id="ipa-size"></p>
       </div>
       <button type="button" class="link" id="change">Change</button>
+    </div>
+    <div id="loader-wait-card" hidden>
+      <p class="step" id="loader-wait-step">Downloading the mod loader</p>
+      <progress id="loader-bar" max="100"></progress>
     </div>
     <div id="loader-ask" hidden>
       <p class="note">This page has no copy of the mod loader. Choose <b>libbd2modloader-ios.dylib</b> from the iBD2ModManager release.</p>

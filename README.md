@@ -1,6 +1,6 @@
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-Hans.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a></p>
 
-<contip align="center">
+<p align="center">
   <img src="assets/mockup-mods.png" alt="Mods" width="180">
   <img src="assets/mockup-import.png" alt="Import Mods" width="180">
   <img src="assets/mockup-characters.png" alt="Characters" width="180">

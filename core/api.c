@@ -367,6 +367,7 @@ void bd2ml_get_status(bd2ml_status_t *out) {
     out->mods_registered = bd2_reg_active_count();
     out->game_version = bd2_game_version();
     out->loader_version = BD2ML_LOADER_VERSION;
+    out->game_spine = bd2_game_spine();
 }
 
 #ifdef BD2_EXT
@@ -497,7 +498,10 @@ char *bd2ml_status_detail(void) {
       ADD("texture bake: %s%s%s; this pass %d of %d page(s) baked, %d already cached, %d deferred (memory), %d failed (settings bake_pages: on | off, bake_parallel: decoders at once; runs from the title screen on while there is memory to spare: on phones the headroom under the memory limit beyond %d MiB, idle mod textures giving way, on the Mac 1 GiB free)\n",
           bs == 1 ? "running" : bs == 2 ? "finished" : bs == 3 ? "checking the cache" : "idle", h ? "; a pass is due, " : "", h ? held : "", bdn, bt, bsk, bdf, bfl, TEX_AUTO_RESERVE_MB);
       int kt = 0, kd = 0, ks = 0, ku = 0, kf = 0, kdf = 0; bd2_skel_bake(&kt, &kd, &ks, &ku, &kf, &kdf); int lb = 0, lj = 0; bd2_skel_loads(&lb, &lj);
-      ADD("skeleton bake: this pass %d of %d JSON skeleton(s) converted to Spine binary, %d already cached, %d the binary cannot carry, %d failed, %d deferred (memory); skeletons loaded this session: %d from the binary, %d from JSON (setting convert_skel: on | off)\n", kd, kt, ks, ku, kf, kdf, lb, lj); }
+      ADD("skeleton bake: this pass %d of %d skeleton(s) converted to Spine binary, %d already cached, %d the binary cannot carry, %d failed, %d deferred (memory); skeletons loaded this session: %d from the binary, %d from JSON (setting convert_skel: on | off)\n", kd, kt, ks, ku, kf, kdf, lb, lj);
+      int gs = bd2_game_spine(); bd2_reg_summary_t rs; bd2_reg_summary(&rs);
+      if (gs) ADD("spine: the game runs Spine %d.%d; %d of %d listed mod(s) are made for an older Spine (%d of them active) and load converted to it; %d such load(s) this session\n", gs / 100, gs % 100, rs.compat, rs.listed, rs.compat_active, bd2_skel_compat_loads());
+      else ADD("spine: the game's Spine version is not known yet\n"); }
 #ifdef BD2_EXT
     {   // the extension writes into a plain buffer; give it room
         size_t need = t.n + 8192; if (need > t.cap) { char *nb = realloc(t.b, need); if (nb) { t.b = nb; t.cap = need; } }

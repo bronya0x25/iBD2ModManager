@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define BD2ML_API_VERSION 23
+#define BD2ML_API_VERSION 24
 
 // ---- paths (all inside the game's sandbox container; created on first use) -------------------------------
 // <HOME>/Documents                        base folder (0.5.1: the app's Documents folder itself, no sub-folder)
@@ -33,6 +33,8 @@ typedef struct {
     int assets_replaced;     // distinct SkeletonDataAssets replaced so far this session
     const char *game_version;   // CFBundleShortVersionString, static
     const char *loader_version; // static
+    int game_spine;          // API 24: the Spine the game runs, as major * 100 + minor (401 = 4.1, 402 = 4.2); 0 until
+                             // runtime_ready
 } bd2ml_status_t;
 void bd2ml_get_status(bd2ml_status_t *out);   // [any thread]
 
@@ -54,6 +56,13 @@ typedef struct {
     // regular file below it (dot entries skipped, depth <= 4), from the stat walk the rescan does anyway. Equal
     // signatures mean "nothing changed since"; the manager uses it to know when a content hash must be recomputed.
     unsigned long long sig;
+    // API 24 (additive): the Spine version the mod's skeleton file names, as major * 100 + minor (401 = 4.1), 0 when the
+    // mod has no skeleton or the file names none. `compat` says that it is older than the Spine the game runs: the mod
+    // was made for an earlier version of the game, and the loader converts its skeleton to the game's format when it
+    // loads (the bake does it ahead of time). Such a mod can look different from what its creator made, so the manager
+    // marks it wherever it shows. False until runtime_ready.
+    int skel_version;
+    bool compat;
 } bd2ml_mod_t;
 // Scans mods/ (and re-reads manager.db), rebuilding the registry. Mods whose folder vanished are dropped;
 // already-loaded Unity objects of mods that stay registered are kept. Returns the active count.
@@ -240,7 +249,9 @@ const char *bd2ml_game_language(void);
 // limit where that is lower, rounded to 50 and
 // kept within 1200..6000; Status and the log say which applies) | "off"; "convert_skel" (0.6.12) =
 // "on" (a mod's JSON skeleton is converted to Spine binary by the bake, kept under cache/skel and loaded as that from then
-// on: the game parses it 5-10x faster and never holds the JSON's 2x managed string; the default) | "off"
+// on: the game parses it 5-10x faster and never holds the JSON's 2x managed string; the default) | "off". A skeleton made
+// for an older Spine than the game runs (bd2ml_mod_t.compat, 0.8.1) is converted whatever this says: the game's reader
+// cannot take it as it is
 // (2 bits per texel, visibly softer). Compressed pages are ASTC made by the system encoder (ImageIO) since 0.6.8;
 // Texture2D.Compress (ETC2) is only the fallback where the device cannot sample ASTC.
 bool bd2ml_pref_get(const char *key, char *out, size_t cap);   // false (and "") when absent

@@ -32,6 +32,13 @@ int bd2_tex_astc(void) { return 0; }
 void bd2_tex_bake(int *a, int *b, int *c, int *d, int *e, int *f) { int *p[] = { a, b, c, d, e, f }; for (int i = 0; i < 6; i++) if (p[i]) *p[i] = 0; }
 void bd2_skel_bake(int *a, int *b, int *c, int *d, int *e, int *f) { int *p[] = { a, b, c, d, e, f }; for (int i = 0; i < 6; i++) if (p[i]) *p[i] = 0; }
 void bd2_skel_loads(int *a, int *b) { if (a) *a = 0; if (b) *b = 0; }
+static int stub_game_spine;   // a test sets it to see the compat marks
+int bd2_game_spine(void) { return stub_game_spine; }
+int bd2_mod_skel_version(const char *folder) {   // the test's convention: a file "spine41" or "spine42" in the folder says it
+    char p[1400]; snprintf(p, sizeof p, "%s/spine41", folder); if (access(p, F_OK) == 0) return 401;
+    snprintf(p, sizeof p, "%s/spine42", folder); return access(p, F_OK) == 0 ? 402 : 0;
+}
+int bd2_skel_compat_loads(void) { return 0; }
 #ifdef BD2_EXT
 #include "private/regtest_stubs.inc"   // optional extension, not in this repository
 #endif

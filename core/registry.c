@@ -83,6 +83,7 @@ typedef struct {
     bool spine, special;
     uint64_t sig;
     bool has_mix; float mix;
+    int skel_version;   // 0.8.1: the Spine version its skeleton file names (bd2_mod_skel_version)
 } cand_t;
 typedef struct { cand_t *v; int n, cap; } candvec;
 static cand_t *cand_push(candvec *c) {
@@ -220,7 +221,10 @@ int bd2ml_rescan(void) {
 
     candvec c = {0};
     scan_dir(mods, mods, 0, &c);
-    for (int i = 0; i < c.n; i++) { c.v[i].sig = folder_sig(c.v[i].folder); parse_modfile_meta(&c.v[i]); }
+    for (int i = 0; i < c.n; i++) {
+        c.v[i].sig = folder_sig(c.v[i].folder); parse_modfile_meta(&c.v[i]);
+        c.v[i].skel_version = c.v[i].spine ? bd2_mod_skel_version(c.v[i].folder) : 0;   // reads the head of one file per mod
+    }
 
     objsvec rel = {0};
     bd2_lock();
@@ -258,6 +262,7 @@ int bd2ml_rescan(void) {
         snprintf(m->pub.rel, sizeof m->pub.rel, "%s", k->rel);
         m->has_mix = k->has_mix; m->mix = k->mix;
         m->pub.spine = k->spine; m->pub.special = k->special;
+        m->pub.skel_version = k->skel_version;
         m->pub.enabled = sv_find(&dis, k->rel) < 0;
         m->active = false; m->pub.conflict = false;
         nr[nn++] = m;
@@ -366,8 +371,11 @@ int bd2ml_list_mods(bd2ml_mod_t *out, int cap) {
     bd2_lock(); bool scanned = g_scanned; bd2_unlock();
     if (!scanned) bd2ml_rescan();
     bd2_lock();
-    int n = g_reg_n;
-    if (out && cap > 0) for (int i = 0; i < n && i < cap; i++) out[i] = g_reg[i]->pub;
+    int n = g_reg_n, game = bd2_game_spine();
+    if (out && cap > 0) for (int i = 0; i < n && i < cap; i++) {
+        out[i] = g_reg[i]->pub;
+        out[i].compat = game && out[i].skel_version && out[i].skel_version < game;   // known once the game's classes resolved
+    }
     bd2_unlock();
     return n;
 }
@@ -569,7 +577,9 @@ void bd2_reg_summary(bd2_reg_summary_t *o) {
     memset(o, 0, sizeof *o);
     bd2_lock();
     o->listed = g_reg_n; o->active = g_active_n; o->fp = fp32(g_reg_fp);
+    int game = bd2_game_spine();
     for (int i = 0; i < g_reg_n; i++) {
+        if (game && g_reg[i]->pub.skel_version && g_reg[i]->pub.skel_version < game) { o->compat++; if (g_reg[i]->active) o->compat_active++; }
         if (!g_reg[i]->pub.enabled) o->off++;
         if (g_reg[i]->active && g_reg[i]->pub.failed) o->failed++;
         if (g_reg[i]->active && g_reg[i]->pub.special) o->special++;

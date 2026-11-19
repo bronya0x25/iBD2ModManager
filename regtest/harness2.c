@@ -100,6 +100,26 @@ int main(void) {
     bd2ml_preview_animation(ph, "idle"); bd2ml_preview_pause(ph, true); bd2ml_preview_seek(ph, 1.5f);
     CHECK(!bd2ml_preview_time(ph, &pt, &pd, &pp) && pt == 0 && pd == 0 && !pp, "preview: no playhead without an engine");
     bd2ml_preview_stop(ph); CHECK(!bd2ml_preview_status(ph + 1, &ps), "preview: unknown handle");
+    // API 24: a mod whose skeleton is older than the game's Spine is listed as compat once the game's Spine is known
+    {
+        const char *km[] = { "K/old/char000777", "K/new/char000778", "K/rules/char000779" }; const char *mark[] = { "spine41", "spine42", NULL };
+        for (int i = 0; i < 3; i++) {
+            snprintf(b, sizeof b, "%s/mods/%s", base, km[i]); mk(b);
+            const char *stem = strrchr(km[i], '/') + 1; char f[1400];
+            snprintf(f, sizeof f, "%s/%s.modfile", b, stem); touch(f, "{}");
+            if (mark[i]) { snprintf(f, sizeof f, "%s/%s.skel", b, stem); touch(f, "x"); snprintf(f, sizeof f, "%s/%s", b, mark[i]); touch(f, ""); }
+        }
+        stub_game_spine = 0; bd2ml_rescan();
+        m = find("K/old/char000777", &found); CHECK(found && m.skel_version == 401 && !m.compat, "an old skeleton is not compat while the game's Spine is unknown (version %d)", m.skel_version);
+        bd2ml_status_t gs; bd2ml_get_status(&gs); CHECK(gs.api_version >= 24 && gs.game_spine == 0, "status: the game's Spine is unknown (%d)", gs.game_spine);
+        stub_game_spine = 402; bd2ml_get_status(&gs); CHECK(gs.game_spine == 402, "status: the game's Spine (%d)", gs.game_spine);
+        m = find("K/old/char000777", &found); CHECK(found && m.compat, "a Spine 4.1 skeleton on a Spine 4.2 game is compat");
+        m = find("K/new/char000778", &found); CHECK(found && m.skel_version == 402 && !m.compat, "a Spine 4.2 skeleton on a Spine 4.2 game is not");
+        m = find("K/rules/char000779", &found); CHECK(found && m.skel_version == 0 && !m.compat, "a mod without a skeleton is not");
+        bd2_reg_summary_t rs; bd2_reg_summary(&rs); CHECK(rs.compat == 1 && rs.compat_active == 1, "summary: %d compat, %d active", rs.compat, rs.compat_active);
+        stub_game_spine = 401; m = find("K/old/char000777", &found); CHECK(found && !m.compat, "a Spine 4.1 skeleton on a Spine 4.1 game is not compat");
+        stub_game_spine = 0;
+    }
     printf("%s (%d failure(s))\n", fails ? "FAILED" : "ALL OK", fails);
     return fails != 0;
 }

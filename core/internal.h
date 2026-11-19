@@ -225,6 +225,9 @@ BD2_HIDDEN void bd2_tex_vanilla(int *pages, double *mb);                 // the 
 BD2_HIDDEN void bd2_tex_vanilla_freed(int *pages, double *mb, int *reloaded, int *missing);   // of those, unloaded after the swap / loaded again on restore
 BD2_HIDDEN void bd2_tex_bake(int *state, int *total, int *done, int *skipped, int *failed, int *deferred);   // the ahead-of-time bake (state 0 idle, 1 running, 2 finished)
 BD2_HIDDEN void bd2_skel_bake(int *total, int *done, int *skipped, int *unsupported, int *failed, int *deferred);   // 0.6.12: the skeleton phase of the last pass
+BD2_HIDDEN int  bd2_game_spine(void);                                   // 0.8.1: the Spine the game runs (401, 402, ...), 0 until the classes resolved
+BD2_HIDDEN int  bd2_mod_skel_version(const char *folder);               // 0.8.1: the Spine version the folder's skeleton file names (its JSON, else its .skel), 0 none
+BD2_HIDDEN int  bd2_skel_compat_loads(void);                            // 0.8.1: skeleton loads this session that were converted from an older Spine
 BD2_HIDDEN void bd2_skel_loads(int *binary, int *json);                 // skeleton loads this session: from the bake's binary / from the JSON
 BD2_HIDDEN int  bd2_bake_progress(int *done, int *total, char *what, size_t cap);   // API 12: the whole pass (pages + skeletons); 1 while running
 BD2_HIDDEN int  bd2_tex_astc(void);                                     // the ASTC block size in use (4 | 8), 0 when the device cannot or the engine's ETC2 is used
@@ -234,7 +237,9 @@ typedef struct { char name[128]; char folder[1024]; } bd2_reg_brief_t;
 BD2_HIDDEN uint64_t bd2_reg_generation(void);                        // bumped by every rescan
 BD2_HIDDEN int  bd2_reg_active_list(bd2_reg_brief_t *out, int cap);  // name + folder of the active entries
 BD2_HIDDEN int  bd2_reg_listed_count(void);
-typedef struct { int active, listed, off, failed, special; uint32_t fp; } bd2_reg_summary_t;   // fp: fingerprint of the active entries
+// fp: fingerprint of the active entries. compat (0.8.1): listed mods whose skeleton is older than the game's Spine, and
+// how many of them are active.
+typedef struct { int active, listed, off, failed, special; uint32_t fp; int compat, compat_active; } bd2_reg_summary_t;
 BD2_HIDDEN void bd2_reg_summary(bd2_reg_summary_t *out);
 BD2_HIDDEN int  bd2_reg_failed_text(char *out, size_t cap, int max);   // Status lines of the mods whose load failed; returns how many
 BD2_HIDDEN void bd2_reg_folders_for(const char *name, int *total, int *enabled);   // registered folders for a target

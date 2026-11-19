@@ -442,7 +442,7 @@ static struct {
     bool vunload, bake; int vfreed_pages; size_t vfreed_bytes; int vreloaded, vreload_missing;   // vanilla_pages / bake_pages settings and their counters
     bool astc_probed, astc_ok; int astc_block, bake_parallel;   // astc_block (4 | 8) and whether the device samples it; decoders in flight for the bake
     int trim_mb; bool trim_override; uint64_t ms_read, ms_apply;   // trim_mb (0.6.10): footprint at which the game's own low-memory housekeeping is run; per-build timing of the cache path
-    bool skelconv; int skel_binary, skel_json;   // convert_skel (0.6.12) and the skeleton loads this session: from the bake's binary / from the JSON
+    bool skelconv; int skel_binary, skel_json, skel_compat;   // convert_skel (0.6.12) and the skeleton loads this session: from the bake's binary / from the JSON
     long evicted; size_t evicted_bytes; int pressure_evictions; int refused_pages;
     atomic_bool pressure_pending; uint64_t last_unload_ms, last_pass_ms;
     // the bake's workers asking the cache to give way (tex_demand_serve): bytes asked for since the last serve, what the
@@ -636,16 +636,70 @@ static void tex_cache_mkdir(void) {   // also sweeps cache files of older layout
     closedir(d);
     if (swept) LOG(TEX, "cache: removed %d file(s) of an older layout", swept);
 }
-// ---- the skeleton cache (0.6.12): cache/skel/<key>.skel holds the Spine binary the bake made from a mod's JSON skeleton
-// (core/skelconv.c). The key is the JSON's size, mtime and path inside Documents (0.7.1: before,
-// the absolute path, which changes when a phone installs the app again, so every update converted everything again);
-// the header repeats them, so a stale entry is never used and the sweep can drop it. skel_size 0 = an entry that says
-// the JSON cannot be converted (rc 1 broken, 2 unsupported): the JSON stays and the bake does not parse it again.
-typedef struct { char magic[8]; uint32_t hdr_len, path_len; int64_t json_size, json_mtime; uint32_t skel_size, rc; } skelhdr_t;   // "BD2SKEL2", the JSON's path inside Documents, then the binary
-#define SKEL_MAGIC "BD2SKEL2"   // 0.7.1 (BD2SKEL1: absolute paths; the sweep drops those entries)
-static void skel_cache_path(const char *json, const struct stat *st, char *out, size_t cap) {
+// ---- the game's Spine and a mod's (0.8.1). A game update can move the game to a newer Spine (2.39.10: 4.1 -> 4.2), whose
+// reader takes neither the binary nor, faithfully, the JSON of the older one. The loader knows which Spine the game
+// carries from the classes it has (resolve_all), reads the version a mod's skeleton file names, and converts an older
+// skeleton to the game's format before the game's reader sees it (core/skelconv.c: 4.1 -> 4.2). The data is carried
+// over exactly; how the game's runtime poses it is the runtime's business (see bd2ml_mod_t.compat).
+static atomic_int g_game_spine;
+int bd2_game_spine(void) { return atomic_load(&g_game_spine); }
+static int skel_file_version(const char *path, bool *is_json) {   // reads the head of the file: 4 KiB, 64 KiB for a JSON that says nothing there
+    bool isj = false; int v = 0; FILE *f = fopen(path, "rb"); if (!f) { if (is_json) *is_json = has_suffix_ci(path, ".json"); return 0; }
+    unsigned char *b = malloc(65536);
+    if (b) {
+        size_t n = fread(b, 1, 4096, f); v = bd2_skel_version(b, n, &isj);
+        if (!v && isj && n == 4096) { n += fread(b + n, 1, 65536 - 4096, f); v = bd2_skel_version(b, n, &isj); }
+        free(b);
+    }
+    fclose(f); if (is_json) *is_json = isj; return v;
+}
+static char *find_file_with_ext(const char *dir, const char *ext);
+static char *mod_skel_file(const char *folder) {   // the skeleton a mod folder loads: its JSON when it has one, else its .skel (build_mod_objects)
+    char *p = find_file_with_ext(folder, ".json"); return p ? p : find_file_with_ext(folder, ".skel");
+}
+int bd2_mod_skel_version(const char *folder) { char *p = mod_skel_file(folder); int v = p ? skel_file_version(p, NULL) : 0; free(p); return v; }
+// What a skeleton file needs before the game's reader takes it.
+typedef enum { SK_ASIS,     // nothing: the game's own format, a file that names no version, or a game whose Spine is not known
+               SK_OPT,      // a Spine 4.1 JSON on a game that runs 4.1: the bake may turn it into the binary, which loads faster (convert_skel)
+               SK_MUST,     // made for an older Spine that this build converts: it must be converted
+               SK_NOCONV,   // made for an older Spine that this build cannot convert
+               SK_NEWER     // made for a newer Spine than the game runs
+} skel_need_t;
+static skel_need_t skel_need(int ver, bool is_json, int game) {
+    if (!game || !ver) return SK_ASIS;
+    if (ver > game) return SK_NEWER;
+    if (ver < game) return (ver == 401 && game == 402) ? SK_MUST : SK_NOCONV;
+    return is_json && ver == 401 ? SK_OPT : SK_ASIS;   // 4.1 is the only binary skelconv writes from a JSON
+}
+// The binary the game takes for a skeleton file: for SK_OPT the Spine 4.1 binary of a 4.1 JSON, for SK_MUST the Spine
+// 4.2 binary of a 4.1 JSON or .skel. Returns the converters' codes: 0 with a malloc'd *out, 1 broken input, 2 the
+// binary format cannot carry it. *restated gets the meshes whose hull count was restated for the 4.2 reader.
+static int skel_convert(const unsigned char *src, size_t n, bool is_json, skel_need_t need, unsigned char **out, size_t *outn,
+                        char *err, size_t errcap, size_t *peak, int *restated) {
+    unsigned char *b41 = NULL; size_t n41 = 0, pk = 0, pk2 = 0; int rs = 0, rc;
+    if (restated) *restated = 0; if (peak) *peak = 0;
+    if (is_json) {
+        rc = bd2_skel_convert(src, n, true, &b41, &n41, err, errcap, &pk);
+        if (rc) return rc;
+        if (need != SK_MUST) { *out = b41; *outn = n41; if (peak) *peak = pk; return 0; }
+    }
+    rc = bd2_skel_41to42(is_json ? b41 : src, is_json ? n41 : n, out, outn, err, errcap, &rs, &pk2);
+    free(b41);
+    if (restated) *restated = rs; if (peak) *peak = pk > n41 + pk2 ? pk : n41 + pk2;
+    return rc;
+}
+// ---- the skeleton cache (0.6.12): cache/skel/<key>.skel holds the Spine binary made from a mod's skeleton file
+// (core/skelconv.c): the binary of a JSON, and since 0.8.1 the game's Spine made from an older one's JSON or .skel. The
+// key is the file's size, mtime and path inside Documents (0.7.1: before,
+// the absolute path, which changes when a phone installs the app again, so every update converted everything again) and
+// the Spine the binary is in (0.8.1); the header repeats them, so a stale entry is never used and the sweep can drop
+// it. skel_size 0 = an entry that says the file cannot be converted (rc 1 broken, 2 unsupported): the bake does not
+// parse it again.
+typedef struct { char magic[8]; uint32_t hdr_len, path_len; int64_t json_size, json_mtime; uint32_t skel_size, rc, target, restated; } skelhdr_t;   // "BD2SKEL3", the file's path inside Documents, then the binary
+#define SKEL_MAGIC "BD2SKEL3"   // 0.8.1 (BD2SKEL2: no target Spine; BD2SKEL1: absolute paths; the sweep drops those entries)
+static void skel_cache_path(const char *json, const struct stat *st, int target, char *out, size_t cap) {
     char rel[1300]; bd2_tc_rel(bd2ml_base_dir(), json, rel, sizeof rel);
-    char key[1500]; int n = snprintf(key, sizeof key, "%lld %lld %s", (long long)st->st_size, (long long)st->st_mtime, rel);
+    char key[1500]; int n = snprintf(key, sizeof key, "%lld %lld %s %d", (long long)st->st_size, (long long)st->st_mtime, rel, target);
     unsigned char md[CC_SHA256_DIGEST_LENGTH]; CC_SHA256(key, (CC_LONG)(n < (int)sizeof key ? n : (int)sizeof key - 1), md);
     char hex[33]; for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", md[i]);
     snprintf(out, cap, "%s/cache/skel/%s.skel", bd2ml_base_dir(), hex);
@@ -654,33 +708,33 @@ static void skel_cache_mkdir(void) {
     static bool done; if (done) return; done = true;
     char p[1300]; snprintf(p, sizeof p, "%s/cache", bd2ml_base_dir()); mkdir(p, 0755); snprintf(p, sizeof p, "%s/cache/skel", bd2ml_base_dir()); mkdir(p, 0755);
 }
-static int skel_cache_state(const char *json, const struct stat *st) {   // 0 no entry, 1 a binary, -1 an entry that says the JSON cannot be converted
-    char path[1400]; skel_cache_path(json, st, path, sizeof path);
+static int skel_cache_state(const char *json, const struct stat *st, int target) {   // 0 no entry, 1 a binary, -1 an entry that says the file cannot be converted
+    char path[1400]; skel_cache_path(json, st, target, path, sizeof path);
     FILE *f = fopen(path, "rb"); if (!f) return 0;
     skelhdr_t hd; struct stat cs; bool ok = fread(&hd, sizeof hd, 1, f) == 1 && fstat(fileno(f), &cs) == 0; fclose(f);
-    if (!ok || memcmp(hd.magic, SKEL_MAGIC, 8) || hd.json_size != (int64_t)st->st_size || hd.json_mtime != (int64_t)st->st_mtime || (off_t)hd.hdr_len + (off_t)hd.skel_size != cs.st_size) return 0;
+    if (!ok || memcmp(hd.magic, SKEL_MAGIC, 8) || hd.target != (uint32_t)target || hd.json_size != (int64_t)st->st_size || hd.json_mtime != (int64_t)st->st_mtime || (off_t)hd.hdr_len + (off_t)hd.skel_size != cs.st_size) return 0;
     return hd.skel_size ? 1 : -1;
 }
-static int skel_cache_read(const char *json, const struct stat *st, unsigned char **out, size_t *len) {   // like skel_cache_state; 1 = *out (malloc'd) holds the binary
-    char path[1400]; skel_cache_path(json, st, path, sizeof path);
+static int skel_cache_read(const char *json, const struct stat *st, int target, unsigned char **out, size_t *len) {   // like skel_cache_state; 1 = *out (malloc'd) holds the binary
+    char path[1400]; skel_cache_path(json, st, target, path, sizeof path);
     size_t n; unsigned char *b = read_file(path, &n); if (!b) return 0;
     skelhdr_t hd; if (n < sizeof hd) { free(b); return 0; } memcpy(&hd, b, sizeof hd);
-    if (memcmp(hd.magic, SKEL_MAGIC, 8) || hd.json_size != (int64_t)st->st_size || hd.json_mtime != (int64_t)st->st_mtime || (size_t)hd.hdr_len + hd.skel_size != n) { free(b); return 0; }
+    if (memcmp(hd.magic, SKEL_MAGIC, 8) || hd.target != (uint32_t)target || hd.json_size != (int64_t)st->st_size || hd.json_mtime != (int64_t)st->st_mtime || (size_t)hd.hdr_len + hd.skel_size != n) { free(b); return 0; }
     if (!hd.skel_size) { free(b); return -1; }
     memmove(b, b + hd.hdr_len, hd.skel_size); *out = b; *len = hd.skel_size; return 1;
 }
-static bool skel_cache_write(const char *json, const struct stat *st, const unsigned char *skel, size_t len, int rc) {   // rc 0 with the binary, 1 | 2 with none
-    char path[1400], tmp[1420]; skel_cache_path(json, st, path, sizeof path); snprintf(tmp, sizeof tmp, "%s.tmp", path);
+static bool skel_cache_write(const char *json, const struct stat *st, int target, const unsigned char *skel, size_t len, int rc, int restated) {   // rc 0 with the binary, 1 | 2 with none
+    char path[1400], tmp[1420]; skel_cache_path(json, st, target, path, sizeof path); snprintf(tmp, sizeof tmp, "%s.tmp.%d", path, (int)(rc_now_ms() & 0xffff));   // the bake and a load may write the same entry
     char rel[1300]; bd2_tc_rel(bd2ml_base_dir(), json, rel, sizeof rel);
     skelhdr_t hd; memset(&hd, 0, sizeof hd); memcpy(hd.magic, SKEL_MAGIC, 8); hd.path_len = (uint32_t)strlen(rel); hd.hdr_len = (uint32_t)(sizeof hd + hd.path_len);
-    hd.json_size = (int64_t)st->st_size; hd.json_mtime = (int64_t)st->st_mtime; hd.skel_size = (uint32_t)len; hd.rc = (uint32_t)rc;
+    hd.json_size = (int64_t)st->st_size; hd.json_mtime = (int64_t)st->st_mtime; hd.skel_size = (uint32_t)len; hd.rc = (uint32_t)rc; hd.target = (uint32_t)target; hd.restated = (uint32_t)restated;
     FILE *f = fopen(tmp, "wb"); if (!f) return false;
     bool ok = fwrite(&hd, sizeof hd, 1, f) == 1 && fwrite(rel, 1, hd.path_len, f) == hd.path_len && (!len || fwrite(skel, 1, len, f) == len);
     ok = fclose(f) == 0 && ok;
     if (!ok || rename(tmp, path) != 0) { unlink(tmp); return false; }
     return true;
 }
-static int skel_cache_sweep(void) {   // every pass (0.7.1; before, once per process): entries whose JSON is gone or changed, and leftovers
+static int skel_cache_sweep(void) {   // every pass (0.7.1; before, once per process): entries whose file is gone or changed, those made for another Spine than the game runs now (0.8.1), and leftovers
     char p[1300]; snprintf(p, sizeof p, "%s/cache/skel", bd2ml_base_dir()); DIR *d = opendir(p); if (!d) return 0; struct dirent *e; int swept = 0;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
@@ -691,7 +745,9 @@ static int skel_cache_sweep(void) {   // every pass (0.7.1; before, once per pro
                 if (fread(&hd, sizeof hd, 1, fp) == 1 && !memcmp(hd.magic, SKEL_MAGIC, 8) && hd.path_len < sizeof json && fread(json, 1, hd.path_len, fp) == hd.path_len) {
                     json[hd.path_len] = 0; char abs[1600];
                     if (json[0] == '/') snprintf(abs, sizeof abs, "%s", json); else snprintf(abs, sizeof abs, "%s/%s", bd2ml_base_dir(), json);
-                    struct stat st; keep = stat(abs, &st) == 0 && (int64_t)st.st_size == hd.json_size && (int64_t)st.st_mtime == hd.json_mtime;
+                    struct stat st; int game = bd2_game_spine();
+                    keep = stat(abs, &st) == 0 && (int64_t)st.st_size == hd.json_size && (int64_t)st.st_mtime == hd.json_mtime
+                        && game && hd.target == (uint32_t)game;   // after a game update the binaries of the old Spine are of no use
                 }
                 fclose(fp);
             }
@@ -1045,37 +1101,63 @@ static bool build_mod_objects(const char *mname, const char *folder, const char 
     uint64_t t_build = rc_now_ms(); TM.ms_read = TM.ms_apply = 0; g_rule_textures = 0;
     char *atlas = NULL; char *pages[32]; int np = 0;
     int pagesFromCache = 0, pagesCompressed = 0, pagesPadded = 0;
-    Il2CppObject *skelAsset = NULL, *atlasAsset = NULL; char skelKind[96] = "none";
+    Il2CppObject *skelAsset = NULL, *atlasAsset = NULL; char skelKind[200] = "none";
     bd2_tweaks_t *tw = NULL;
     // --- skeleton
     // The JSON first, as the Spine binary the bake made from it when there is one (0.6.12; parses 5-10x faster than the
     // JSON and never holds its 2x managed string), the JSON itself until then, and a shipped .skel only when there is no
     // JSON: the three mods that ship both have a .skel that is an older export naming regions their atlas lacks.
+    // A skeleton made for an older Spine than the game runs (0.8.1) never reaches the game's reader as it is: it loads as
+    // the binary converted to the game's Spine, from the bake's cache or converted here when the bake has not come to it.
     char *json = find_file_with_ext(folder, ".json");
     char *skel = json ? NULL : find_file_with_ext(folder, ".skel");
-    if (json) {
-        const char *base = strrchr(json, '/') + 1;
-        struct stat st; unsigned char *bin = NULL; size_t bn = 0;
-        int cached = (TM.skelconv && stat(json, &st) == 0) ? skel_cache_read(json, &st, &bin, &bn) : 0;
+    if (json || skel) {
+        const char *src = json ? json : skel, *base = strrchr(src, '/') + 1; bool isj = json != NULL;
+        struct stat st; bool have = stat(src, &st) == 0;
+        int game = bd2_game_spine(), ver = skel_file_version(src, NULL);
+        skel_need_t need = skel_need(ver, isj, game);
+        if (need == SK_NEWER) { snprintf(why, whycap, "'%s' is a Spine %d.%d skeleton and the game runs Spine %d.%d: the mod was made for a newer version of the game", base, ver / 100, ver % 100, game / 100, game % 100); goto fail; }
+        if (need == SK_NOCONV) { snprintf(why, whycap, "'%s' is a Spine %d.%d skeleton, which cannot be converted to the game's Spine %d.%d", base, ver / 100, ver % 100, game / 100, game % 100); goto fail; }
+        unsigned char *bin = NULL; size_t bn = 0; char how[48] = "baked", cerr[240] = "";
+        int cached = (have && (need == SK_MUST || (need == SK_OPT && TM.skelconv))) ? skel_cache_read(src, &st, game, &bin, &bn) : 0;
+        if (need == SK_MUST && cached == 0) {   // the bake has not come to it: converted here, and kept for the next load
+            size_t n; unsigned char *b = read_file(src, &n);
+            if (!b) { snprintf(why, whycap, "cannot read '%s': %s", base, strerror(errno)); goto fail; }
+            uint64_t t0 = rc_now_ms(); int restated = 0;
+            int rc = skel_convert(b, n, isj, need, &bin, &bn, cerr, sizeof cerr, NULL, &restated); free(b);
+            if (have) { skel_cache_mkdir(); skel_cache_write(src, &st, game, rc == 0 ? bin : NULL, rc == 0 ? bn : 0, rc, restated); }
+            cached = rc == 0 ? 1 : -1;
+            snprintf(how, sizeof how, "converted now in %llu ms", (unsigned long long)(rc_now_ms() - t0));
+        }
+        if (need == SK_MUST && cached != 1) {
+            snprintf(why, whycap, "'%s' is a Spine %d.%d skeleton and could not be converted to the game's Spine %d.%d (%s)", base, ver / 100, ver % 100, game / 100, game % 100,
+                     cerr[0] ? cerr : "the bake's line in the log says why");
+            goto fail;
+        }
         if (cached == 1) {
-            char name[320]; snprintf(name, sizeof name, "%.*s.skel", (int)(strlen(base) - 5), base);   // the name decides the reader: ".skel" = binary
+            char name[320];   // the name decides the reader: ".skel" = binary
+            if (isj) snprintf(name, sizeof name, "%.*s.skel", (int)(strlen(base) - 5), base); else snprintf(name, sizeof name, "%s", base);
             skelAsset = make_text_asset_binary(bin, bn, name, out); free(bin);
-            if (!skelAsset) { snprintf(why, whycap, "the skeleton TextAsset (baked binary of '%s') was not created", base); goto fail; }
-            snprintf(skelKind, sizeof skelKind, "binary (baked, %.1f MiB from %.1f MiB of JSON)", bn / 1048576.0, (double)st.st_size / 1048576.0); TM.skel_binary++;
-        } else {
+            if (!skelAsset) { snprintf(why, whycap, "the skeleton TextAsset (the binary made from '%s') was not created", base); goto fail; }
+            if (need == SK_MUST) {
+                snprintf(skelKind, sizeof skelKind, "binary (%s, %.1f MiB from %.1f MiB of %s; made for Spine %d.%d, converted to %d.%d)", how, bn / 1048576.0, (double)st.st_size / 1048576.0,
+                         isj ? "JSON" : "the shipped .skel", ver / 100, ver % 100, game / 100, game % 100);
+                TM.skel_compat++;
+            } else snprintf(skelKind, sizeof skelKind, "binary (baked, %.1f MiB from %.1f MiB of JSON)", bn / 1048576.0, (double)st.st_size / 1048576.0);
+            TM.skel_binary++;
+        } else if (isj) {
             size_t n; unsigned char *b = read_file(json, &n);
             if (!b) { snprintf(why, whycap, "cannot read '%s': %s", base, strerror(errno)); goto fail; }
             skelAsset = make_text_asset_text(strip_bom((char *)b), base, out); free(b);
             if (!skelAsset) { snprintf(why, whycap, "the skeleton TextAsset of '%s' was not created", base); goto fail; }
-            snprintf(skelKind, sizeof skelKind, "%s", cached == -1 ? "json (not convertible)" : TM.skelconv ? "json (not baked yet)" : "json"); TM.skel_json++;
+            snprintf(skelKind, sizeof skelKind, "%s", cached == -1 ? "json (not convertible)" : need == SK_OPT && TM.skelconv ? "json (not baked yet)" : "json"); TM.skel_json++;
+        } else {
+            size_t n; unsigned char *b = read_file(skel, &n);
+            if (!b) { snprintf(why, whycap, "cannot read '%s': %s", base, strerror(errno)); goto fail; }
+            skelAsset = make_text_asset_binary(b, n, base, out); free(b);
+            if (!skelAsset) { snprintf(why, whycap, "the skeleton TextAsset of '%s' was not created", base); goto fail; }
+            snprintf(skelKind, sizeof skelKind, "skel (shipped)");
         }
-    } else if (skel) {
-        const char *base = strrchr(skel, '/') + 1;
-        size_t n; unsigned char *b = read_file(skel, &n);
-        if (!b) { snprintf(why, whycap, "cannot read '%s': %s", base, strerror(errno)); goto fail; }
-        skelAsset = make_text_asset_binary(b, n, base, out); free(b);
-        if (!skelAsset) { snprintf(why, whycap, "the skeleton TextAsset of '%s' was not created", base); goto fail; }
-        snprintf(skelKind, sizeof skelKind, "skel (shipped)");
     }
     // --- atlas + textures
     char atlasKind[160] = "none";
@@ -2699,34 +2781,39 @@ static void bake_job(void *arg) {   // concurrent queue: one page, start to fini
     } while (0);
     free(j);
 }
-typedef struct { char json[1400]; char name[128]; } skel_job_t;
-static void skel_job(void *arg) {   // concurrent queue: one JSON skeleton -> cache/skel, no engine calls
+typedef struct { char json[1400]; char name[128]; bool is_json; int need, ver, target; } skel_job_t;   // json: the skeleton file, a JSON or (0.8.1) a .skel of an older Spine
+static void skel_job(void *arg) {   // concurrent queue: one skeleton file -> cache/skel, no engine calls
     skel_job_t *j = arg;
     do {
         if (atomic_load(&BK.stop)) break;
         struct stat st; if (stat(j->json, &st) != 0) { atomic_fetch_add(&BK.sk_failed, 1); break; }
-        if (skel_cache_state(j->json, &st) != 0) { atomic_fetch_add(&BK.sk_skipped, 1); break; }
-        size_t need = (size_t)st.st_size;   // tokens + output stay under the input's size (33 MiB held for a 54 MiB JSON)
+        if (skel_cache_state(j->json, &st, j->target) != 0) { atomic_fetch_add(&BK.sk_skipped, 1); break; }
+        size_t need = j->is_json ? (size_t)st.st_size : (size_t)st.st_size * 2;   // a JSON: tokens + output stay under the input's size (33 MiB held for a 54 MiB JSON); a .skel: its output and a little more
         if (!bake_item_room(need) || rc_now_ms() - BK.last_warning_ms < BAKE_QUIET_MS) { atomic_fetch_add(&BK.sk_deferred, 1); break; }
         int fd = open(j->json, O_RDONLY); if (fd < 0) { atomic_fetch_add(&BK.sk_failed, 1); break; }
         size_t len = (size_t)st.st_size; void *map = len ? mmap(NULL, len, PROT_READ, MAP_PRIVATE | MAP_FILE, fd, 0) : NULL; close(fd);   // clean file-backed pages: not in the footprint
         if (len && map == MAP_FAILED) { atomic_fetch_add(&BK.sk_failed, 1); break; }
         bake_budget_wait(need);
-        uint64_t t0 = rc_now_ms(); unsigned char *bin = NULL; size_t bn = 0, peak = 0; char err[240] = "";
-        int rc = bd2_skel_convert(map ? (const unsigned char *)map : (const unsigned char *)"", len, true, &bin, &bn, err, sizeof err, &peak);
+        uint64_t t0 = rc_now_ms(); unsigned char *bin = NULL; size_t bn = 0, peak = 0; char err[240] = ""; int restated = 0;
+        int rc = skel_convert(map ? (const unsigned char *)map : (const unsigned char *)"", len, j->is_json, (skel_need_t)j->need, &bin, &bn, err, sizeof err, &peak, &restated);
         uint64_t ms = rc_now_ms() - t0;
         if (map) munmap(map, len);
         bake_budget_release(need);
         if (rc == 0) {
-            bool ok = skel_cache_write(j->json, &st, bin, bn, 0); free(bin);
+            bool ok = skel_cache_write(j->json, &st, j->target, bin, bn, 0, restated); free(bin);
             if (!ok) { atomic_fetch_add(&BK.sk_failed, 1); LOGE(BAKE, "%s: cannot write its cache/skel entry (%s)", j->name, strerror(errno)); break; }
             atomic_fetch_add(&BK.sk_done, 1);
-            LOG(BAKE, "%s: JSON %.1f MiB -> Spine binary %.1f MiB in %llu ms (%.0f MiB held)", j->name, (double)len / 1048576.0, (double)bn / 1048576.0, (unsigned long long)ms, (double)peak / 1048576.0);
+            if (j->need == SK_MUST) {
+                char rs[64] = ""; if (restated) snprintf(rs, sizeof rs, "; %d mesh(es) with a restated hull count", restated);
+                LOG(BAKE, "%s: Spine %d.%d %s %.1f MiB -> Spine %d.%d binary %.1f MiB in %llu ms (%.0f MiB held%s)", j->name, j->ver / 100, j->ver % 100, j->is_json ? "JSON" : ".skel",
+                    (double)len / 1048576.0, j->target / 100, j->target % 100, (double)bn / 1048576.0, (unsigned long long)ms, (double)peak / 1048576.0, rs);
+            } else LOG(BAKE, "%s: JSON %.1f MiB -> Spine binary %.1f MiB in %llu ms (%.0f MiB held)", j->name, (double)len / 1048576.0, (double)bn / 1048576.0, (unsigned long long)ms, (double)peak / 1048576.0);
         } else {
-            skel_cache_write(j->json, &st, NULL, 0, rc);   // remembered: the next pass does not parse it again
+            skel_cache_write(j->json, &st, j->target, NULL, 0, rc, 0);   // remembered: the next pass does not parse it again
             atomic_fetch_add(rc == 2 ? &BK.sk_unsupported : &BK.sk_failed, 1);
             char rel[1400]; bd2_rel_of(j->json, rel, sizeof rel);
-            LOGW(BAKE, "%s '%s': not converted: %s (%s); it loads as JSON", j->name, rel, rc == 2 ? "the binary format cannot carry it" : "the converter cannot read it", err);
+            LOGW(BAKE, "%s '%s': not converted: %s (%s); %s", j->name, rel, rc == 2 ? "the binary format cannot carry it" : "the converter cannot read it", err,
+                 j->need == SK_MUST ? "it cannot load on this version of the game" : "it loads as JSON");
         }
     } while (0);
     free(j);
@@ -2763,13 +2850,21 @@ static void bake_coordinator(void *unused) {   // background queue: lists the pa
         free(atlas);
     }
     skel_job_t *jobs = NULL; int ns = 0, scap = 0;
-    if (BK.skels) {   // 0.6.12: every JSON skeleton of an enabled mod becomes a Spine binary in cache/skel
-        skel_cache_mkdir(); int swept = skel_cache_sweep(); if (swept) LOG(BAKE, "skeleton cache: removed %d entr%s whose JSON is gone or changed", swept, swept == 1 ? "y" : "ies");
+    if (BK.skels) {   // 0.6.12: every JSON skeleton of an enabled mod becomes a Spine binary in cache/skel. 0.8.1: and every skeleton, JSON or .skel, made for an older Spine becomes the game's
+        int game = bd2_game_spine();
+        skel_cache_mkdir(); int swept = skel_cache_sweep(); if (swept) LOG(BAKE, "skeleton cache: removed %d entr%s whose skeleton file is gone or changed, or that another Spine made", swept, swept == 1 ? "y" : "ies");
         for (int i = 0; i < nm; i++) {
-            char *json = find_file_with_ext(mods[i].folder, ".json"); if (!json) continue;
-            if (ns == scap) { scap = scap ? scap * 2 : 64; jobs = realloc(jobs, (size_t)scap * sizeof *jobs); }
-            if (jobs) { snprintf(jobs[ns].json, sizeof jobs[ns].json, "%s", json); snprintf(jobs[ns].name, sizeof jobs[ns].name, "%s", mods[i].name); ns++; }
-            free(json);
+            char *src = mod_skel_file(mods[i].folder); if (!src) continue;
+            bool isj = has_suffix_ci(src, ".json"); int ver = skel_file_version(src, NULL);
+            skel_need_t need = skel_need(ver, isj, game);
+            if (need == SK_MUST || (need == SK_OPT && TM.skelconv)) {
+                if (ns == scap) { scap = scap ? scap * 2 : 64; jobs = realloc(jobs, (size_t)scap * sizeof *jobs); }
+                if (jobs) {
+                    snprintf(jobs[ns].json, sizeof jobs[ns].json, "%s", src); snprintf(jobs[ns].name, sizeof jobs[ns].name, "%s", mods[i].name);
+                    jobs[ns].is_json = isj; jobs[ns].need = need; jobs[ns].ver = ver; jobs[ns].target = game; ns++;
+                }
+            }
+            free(src);
         }
     }
     // The check: what the cache already holds costs a stat (and the index) per page and a header read per skeleton,
@@ -2785,12 +2880,12 @@ static void bake_coordinator(void *unused) {   // background queue: lists the pa
     }
     for (int i = 0; i < ns; i++) {
         struct stat st;
-        if (stat(jobs[i].json, &st) == 0 && skel_cache_state(jobs[i].json, &st) != 0) atomic_fetch_add(&BK.sk_skipped, 1);
+        if (stat(jobs[i].json, &st) == 0 && skel_cache_state(jobs[i].json, &st, jobs[i].target) != 0) atomic_fetch_add(&BK.sk_skipped, 1);
         else jobs[ns_todo++] = jobs[i];
     }
     atomic_store(&BK.total, np_todo); atomic_store(&BK.sk_total, ns_todo);
     if (np_todo == 0 && ns_todo == 0) {
-        LOG(BAKE, "pass %d: nothing to do (%d page(s), %d JSON skeleton(s) of %d mod(s) cached; checked in %llu ms)", BK.passes, np, ns, nm, (unsigned long long)(rc_now_ms() - t_check));
+        LOG(BAKE, "pass %d: nothing to do (%d page(s), %d skeleton(s) of %d mod(s) cached; checked in %llu ms)", BK.passes, np, ns, nm, (unsigned long long)(rc_now_ms() - t_check));
         free(pages); free(jobs); free(mods);
         if (BK.pages && !atomic_load(&BK.stop)) bake_sweep(pass_wall);
         BK.finished_ms = rc_now_ms(); BK.deferred_last = 0;
@@ -2798,7 +2893,7 @@ static void bake_coordinator(void *unused) {   // background queue: lists the pa
         return;
     }
     atomic_store(&BK.state, 1);
-    LOG(BAKE, "pass %d: %d of %d page(s) and %d of %d JSON skeleton(s) of %d mod(s) to do, %d at once, ASTC %dx%d (checked in %llu ms)", BK.passes, np_todo, np, ns_todo, ns, nm, par, block, block, (unsigned long long)(rc_now_ms() - t_check));
+    LOG(BAKE, "pass %d: %d of %d page(s) and %d of %d skeleton(s) of %d mod(s) to do, %d at once, ASTC %dx%d (checked in %llu ms)", BK.passes, np_todo, np, ns_todo, ns, nm, par, block, block, (unsigned long long)(rc_now_ms() - t_check));
     atomic_store(&BK.fail_logged, 0);
     if (BK.pages && np_todo) {
         atomic_store(&BK.phase, 1);
@@ -2840,7 +2935,8 @@ static void tex_bake_tick(void) {   // main thread, ~1 Hz from the reconcile tic
     if (!atomic_load(&g_resolved)) return;
     bool pages = TM.bake && tex_compress_wanted();   // the page phase: compressed pages wanted and ASTC available
     if (pages) { tex_astc_probe(); pages = TM.astc_ok; }
-    bool skels = TM.skelconv;                        // the skeleton phase (0.6.12): on PlayCover too, where pages stay original
+    int game = bd2_game_spine();
+    bool skels = game && (TM.skelconv || game > 401);   // the skeleton phase (0.6.12): on PlayCover too, where pages stay original. 0.8.1: always on a game whose Spine is newer than 4.1 (older mods must be converted)
     if (!pages && !skels) return;
     int st = atomic_load(&BK.state);
     if (st == 1 || st == 3) return;
@@ -2886,6 +2982,7 @@ void bd2_skel_bake(int *total, int *done, int *skipped, int *unsupported, int *f
     if (unsupported) *unsupported = atomic_load(&BK.sk_unsupported); if (failed) *failed = atomic_load(&BK.sk_failed); if (deferred) *deferred = atomic_load(&BK.sk_deferred);
 }
 void bd2_skel_loads(int *binary, int *json) { if (binary) *binary = TM.skel_binary; if (json) *json = TM.skel_json; }
+int bd2_skel_compat_loads(void) { return TM.skel_compat; }
 int bd2_bake_progress(int *done, int *total, char *what, size_t cap) {   // API 12: the whole pass, for the manager's progress ring
     int running = atomic_load(&BK.state) == 1;
     int pd = atomic_load(&BK.done) + atomic_load(&BK.skipped) + atomic_load(&BK.failed) + atomic_load(&BK.deferred);
@@ -3150,6 +3247,15 @@ static bool resolve_all(void) {
     CLS(SkeletonDataAsset, spine, "Spine.Unity", "SkeletonDataAsset"); CLS(SpineAtlasAsset, spine, "Spine.Unity", "SpineAtlasAsset");
     CLS(AtlasAssetBase, spine, "Spine.Unity", "AtlasAssetBase");
     if (!ok) return false;
+    {   // which Spine the game carries (0.8.1), by the classes each version added: physics constraints in 4.2, bone poses and sliders in 4.3
+        const Il2CppImage *sc = find_image("spine-csharp.dll"); if (!sc) sc = spine;
+        int v = !il2cpp_class_from_name(sc, "Spine", "Bone") ? 0
+              : (il2cpp_class_from_name(sc, "Spine", "BonePose") || il2cpp_class_from_name(sc, "Spine", "SliderData")) ? 403
+              : il2cpp_class_from_name(sc, "Spine", "PhysicsConstraint") ? 402 : 401;
+        atomic_store(&g_game_spine, v);
+        if (v) LOG(BOOT, "spine: the game runs Spine %d.%d%s", v / 100, v % 100, v == 402 ? "; skeletons made for Spine 4.1 are converted when they load" : v > 402 ? "; older skeletons cannot be converted by this version" : "");
+        else LOGW(BOOT, "spine: the game's Spine version is not known (no class Spine.Bone); skeletons load as they are");
+    }
     MTH(Object_get_name, Object, "get_name", 0); MTH(Object_set_name, Object, "set_name", 1);
     MTHSIG(TextAsset_ctor, TextAsset, ".ctor", 1, "System.String");
     MTH(TextAsset_GetDataPtr, TextAsset, "GetDataPtr", 0); MTH(TextAsset_GetDataSize, TextAsset, "GetDataSize", 0);

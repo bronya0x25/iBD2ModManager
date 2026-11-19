@@ -2,9 +2,18 @@
 """spine_skel41to42.py: convert a Spine 4.1 binary skeleton (.skel) into a Spine 4.2 binary skeleton.
 
     python3 -I tools/spine_skel41to42.py <in.skel> <out.skel> [-q]
+    python3 -I tools/spine_skel41to42.py <in folder> <out folder> [-j N] [--copy] [-q]
 
 Exit 0: converted. Exit 2: the skeleton holds something the 4.2 binary cannot carry (nothing is written).
 Exit 1: the input is not a Spine 4.1 binary skeleton, or it is broken (nothing is written).
+
+A folder: every Spine 4.1 skeleton under it is converted into the output folder, at the same place, on N workers at
+once (-j, one per core when not given). A .skel keeps its name. A .json skeleton goes through spine_json2skel.py first,
+which has to sit beside this script, and comes out as a .skel of the same name. Where a folder holds a JSON skeleton
+x.json and an x.skel, the JSON is the one taken and x.skel is left out: the loader loads a mod's JSON before its .skel,
+and the two are not always the same rig. A skeleton that is already Spine 4.2 is left alone. With --copy every other
+file is copied too, so the output is the whole folder with its skeletons in Spine 4.2. The input folder is only read.
+Exit 0: nothing failed. Exit 1: at least one skeleton was not converted (the summary names each with the reason).
 
 The two layouts are the ones Esoteric Software documents for the Spine binary format. Every number is carried over
 bit for bit: floats and colours are copied as bytes, never decoded. What changes between the two versions:
@@ -30,7 +39,10 @@ gives that number, the skeleton is not converted (exit 2).
 Original code for this project. It contains no Spine Runtimes code. Spine is a product of Esoteric Software.
 """
 import os
+import re
+import shutil
 import sys
+import time
 
 OUT_VERSION = b"4.2.43"
 REFERENCE_SCALE = b"\x42\xc8\x00\x00"          # 100.0, the default
@@ -727,13 +739,327 @@ def convert(data, stats=None):
     return bytes(w.b)
 
 
+# ---------------------------------------------------------------- a folder of skeletons ----
+SKEL_NAMES = (".skel", ".skel.bytes")
+VERSION_KEY = re.compile(rb'"spine"[ \t\r\n]*:[ \t\r\n]*"([^"]{0,64})"')
+MIB = 1048576.0
+_json_writer = None
+
+
+def version_of(text):
+    """b"4.1" or b"4.1.24" -> 401 (major x 100 + minor). 0 when the bytes are not a version."""
+    m = re.fullmatch(rb"(\d+)\.(\d+)(\..*)?", text, re.S)
+    if not m or int(m.group(1)) > 99 or int(m.group(2)) > 99:
+        return 0
+    return int(m.group(1)) * 100 + int(m.group(2))
+
+
+def version_binary(data):
+    """A binary skeleton: 8 bytes of hash, then the version as a string written in place."""
+    p, v, shift = 8, 0, 0
+    while True:
+        if p >= len(data):
+            return 0
+        c = data[p]
+        p += 1
+        v |= (c & 0x7F) << shift
+        if not c & 0x80:
+            break
+        if shift == 28:
+            return 0
+        shift += 7
+    if v < 2 or v - 1 > len(data) - p:
+        return 0
+    return version_of(data[p:p + v - 1])
+
+
+def skeleton_version(data):
+    """(version, is_json) of a skeleton file: 401 for Spine 4.1, 0 when it names no version. A JSON skeleton names it
+    in the first "spine" key whose value reads as a version. The same rule as bd2_skel_version in core/skelconv.c."""
+    i = 3 if data[:3] == b"\xef\xbb\xbf" else 0
+    while i < len(data) and data[i] in b" \t\r\n":
+        i += 1
+    v = version_binary(data)                           # one binary in 256 has a hash that begins with "{"
+    if v or data[i:i + 1] != b"{":
+        return v, False
+    for m in VERSION_KEY.finditer(data, i):
+        v = version_of(m.group(1))
+        if v:
+            return v, True
+    return 0, True
+
+
+def json_writer():
+    """tools/spine_json2skel.py, loaded from beside this script (python3 -I leaves the script's folder off the path)."""
+    global _json_writer
+    if _json_writer is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spine_json2skel.py")
+        if not os.path.isfile(path):
+            raise Broken("a JSON skeleton needs spine_json2skel.py beside this script")
+        spec = importlib.util.spec_from_file_location("spine_json2skel", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _json_writer = module
+    return _json_writer
+
+
+def write_file(dst, data):
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+    tmp = dst + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, dst)
+
+
+def copy_file(src, dst):
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+    tmp = dst + ".tmp"
+    shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+
+
+def is_json_skeleton(path):
+    try:
+        with open(path, "rb") as f:
+            version, is_json = skeleton_version(f.read())
+    except OSError:
+        return False
+    return is_json and version != 0
+
+
+def folder_tasks(src, dst, copy):
+    """Every file of a folder run: (kind, source, output, name inside the folder, copy). Kinds: "skel" a file with a
+    skeleton's name, "json" a .json that may be a skeleton, "twin" a .skel whose output name a JSON skeleton beside
+    it takes, "copy" any other file (only with --copy). Files and folders whose name begins with a dot are passed
+    over."""
+    tasks = []
+    for folder, dirs, files in os.walk(src):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d != "__MACOSX")
+        files = sorted(f for f in files if not f.startswith("."))
+        binaries = set(f.lower() for f in files if f.lower().endswith(SKEL_NAMES))
+        taken = set()                                  # the .skel names a JSON skeleton of the folder comes out under
+        for f in files:
+            name = f.lower()[:-5] + ".skel"
+            if f.lower().endswith(".json") and name in binaries and is_json_skeleton(os.path.join(folder, f)):
+                taken.add(name)
+        rel_folder = os.path.relpath(folder, src)
+        out_folder = dst if rel_folder == "." else os.path.join(dst, rel_folder)
+        for f in files:
+            path = os.path.join(folder, f)
+            rel = f if rel_folder == "." else os.path.join(rel_folder, f)
+            low = f.lower()
+            if low.endswith(SKEL_NAMES):
+                tasks.append(("twin" if low in taken else "skel", path, os.path.join(out_folder, f), rel, copy))
+            elif low.endswith(".json"):
+                tasks.append(("json", path, os.path.join(out_folder, f[:-5] + ".skel"), rel, copy))
+            elif copy:
+                tasks.append(("copy", path, os.path.join(out_folder, f), rel, copy))
+
+    def size(task):
+        try:
+            return os.path.getsize(task[1])
+        except OSError:
+            return 0
+    tasks.sort(key=size, reverse=True)                 # the large ones first, so the workers end together
+    return tasks
+
+
+def folder_skeleton(src, dst, kind, res):
+    """Converts one file that may be a skeleton and fills in the answer. Raises what convert raises."""
+    with open(src, "rb") as f:
+        data = f.read()
+    version, is_json = skeleton_version(data)
+    if version > 401:
+        res["status"] = "newer"
+    elif version == 0 and kind != "skel":
+        res["status"] = "other"                        # a .json that is not a skeleton
+    elif version == 0:
+        res["why"] = "not a Spine skeleton, or one that names no version"
+    elif version < 401:
+        res["why"] = "made for Spine %d.%d, and only Spine 4.1 is converted" % (version // 100, version % 100)
+    else:
+        t0 = time.perf_counter()
+        binary = data
+        if is_json:
+            writer = json_writer()
+            try:
+                binary = writer.convert(data)
+            except writer.Unsupported as e:
+                res["why"] = "the Spine 4.1 binary cannot carry it: %s" % e
+                return
+            except Exception as e:                     # the writer's own errors for a broken JSON
+                res["why"] = "broken JSON skeleton: %s: %s" % (type(e).__name__, e)
+                return
+        stats = {}
+        out = convert(binary, stats)
+        write_file(dst, out)
+        res.update(status="converted", json=is_json, version=stats["version"], size_in=len(binary), size_out=len(out),
+                   size_json=len(data) if is_json else 0, meshes=stats["meshes"], restated=stats["hull restated"],
+                   seconds=time.perf_counter() - t0)
+
+
+def folder_file(task):
+    """One file of a folder run, in a worker. It never raises: what went wrong is part of the answer."""
+    kind, src, dst, rel, copy = task
+    res = {"rel": rel, "kind": kind, "status": "failed", "why": "", "copied": False}
+    try:
+        if kind == "copy":
+            copy_file(src, dst)
+            res.update(status="copied", copied=True)
+        elif kind == "twin":
+            res["status"] = "twin"                     # the JSON skeleton beside it is the one taken
+        else:
+            folder_skeleton(src, dst, kind, res)
+    except Unsupported as e:
+        res["why"] = "the Spine 4.2 binary cannot carry it: %s" % e
+    except Broken as e:
+        res["why"] = "broken: %s" % e
+    except Exception as e:                             # an unreadable file, a full disk, no memory
+        res["why"] = "%s: %s" % (type(e).__name__, e)
+    if copy and kind != "copy" and res["status"] in ("failed", "newer", "other"):
+        try:                                           # what is not converted goes over as it is
+            copy_file(src, os.path.join(os.path.dirname(dst), os.path.basename(src)))
+            res["copied"] = True
+        except Exception as e:
+            why = "Not copied: %s: %s" % (type(e).__name__, e)
+            res.update(status="failed", why=res["why"] + ". " + why if res["why"] else why)
+    return res
+
+
+def ignore_interrupt():
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)       # Ctrl-C is the parent's to handle
+
+
+def run_folder(src, dst, jobs, copy, quiet):
+    a, b = os.path.realpath(src), os.path.realpath(dst)
+    if a == b or (b + os.sep).startswith(a + os.sep) or (a + os.sep).startswith(b + os.sep):
+        sys.stderr.write("the output folder has to be outside the input folder, and the input outside the output\n")
+        return 1
+    if os.path.exists(dst) and not os.path.isdir(dst):
+        sys.stderr.write("%s is not a folder\n" % dst)
+        return 1
+    tasks = folder_tasks(src, dst, copy)
+    if not any(t[0] != "copy" for t in tasks):
+        sys.stderr.write("no .skel or .json file under %s\n" % src)
+        return 1
+    jobs = max(1, min(jobs or os.cpu_count() or 1, len(tasks)))
+    t0 = time.perf_counter()
+    results = []
+
+    def took(res):
+        results.append(res)
+        if res["status"] == "converted" and not quiet:
+            print("%s: Spine %s %s, %d -> %d bytes" % (res["rel"], res["version"], "JSON" if res["json"] else "binary",
+                                                        res["size_json"] or res["size_in"], res["size_out"]))
+
+    executor, futures = None, []
+    if jobs > 1:
+        try:
+            from concurrent.futures import ProcessPoolExecutor, as_completed
+            executor = ProcessPoolExecutor(max_workers=jobs, initializer=ignore_interrupt)
+            futures = [executor.submit(folder_file, t) for t in tasks]
+        except (ImportError, OSError, NotImplementedError) as e:   # a system without what multiprocessing needs
+            sys.stderr.write("no workers here (%s), converting one file at a time\n" % e)
+            executor, jobs = None, 1
+    try:
+        if executor:
+            for future in as_completed(futures):
+                took(future.result())
+        else:
+            for t in tasks:
+                took(folder_file(t))
+    except (KeyboardInterrupt, Exception) as e:        # Ctrl-C, or a worker that the system ended
+        done = len(results)
+        if executor:
+            for future in futures:
+                future.cancel()
+            executor.shutdown(wait=True)               # the files being written are finished first
+            done = sum(1 for f in futures if f.done() and not f.cancelled() and not f.exception())
+        for t in tasks:                                # what a run on one worker left half written
+            for half in (t[2], os.path.join(os.path.dirname(t[2]), os.path.basename(t[1]))):
+                try:
+                    os.remove(half + ".tmp")
+                except OSError:
+                    pass
+        if isinstance(e, KeyboardInterrupt):
+            sys.stderr.write("stopped: %d of %d files were done\n" % (done, len(tasks)))
+            return 130
+        sys.stderr.write("a worker ended early (%s: %s), %d of %d files were done. Running out of memory is the usual "
+                         "reason: run again with a smaller -j\n" % (type(e).__name__, e, done, len(tasks)))
+        return 1
+    if executor:
+        executor.shutdown()
+
+    by = {}
+    for res in sorted(results, key=lambda r: r["rel"]):
+        by.setdefault(res["status"], []).append(res)
+    done, failed, twins = by.get("converted", []), by.get("failed", []), by.get("twin", [])
+    from_json = sum(1 for r in done if r["json"])
+    print("Converted %s to Spine %s in %.1f s on %s (%d binary, %d JSON, %.1f MiB of Spine 4.1 binary in, "
+          "%.1f MiB out)."
+          % (counted(len(done), "skeleton"), OUT_VERSION.decode(), time.perf_counter() - t0, counted(jobs, "worker"),
+             len(done) - from_json, from_json, sum(r["size_in"] for r in done) / MIB,
+             sum(r["size_out"] for r in done) / MIB))
+    restated = [r for r in done if r["restated"]]
+    if restated:
+        print("Hull count restated: %s in %s." % (counted(sum(r["restated"] for r in restated), "mesh", "meshes"),
+                                                  counted(len(restated), "skeleton")))
+    if by.get("newer"):
+        print("Already Spine 4.2 or newer, left alone: %d" % len(by["newer"]))
+    if twins:
+        print("Left out, the JSON skeleton of the same name beside it is the one taken: %d" % len(twins))
+        for res in twins:
+            print("  %s" % res["rel"])
+    if copy:
+        print("Copied as they are: %s" % counted(sum(1 for r in results if r["copied"]), "file"))
+    if failed:
+        print("Not converted: %d" % len(failed))
+        for res in failed:
+            print("  %s: %s" % (res["rel"], res["why"]))
+    return 1 if failed else 0
+
+
+def counted(n, one, many=None):
+    return "%d %s" % (n, one if n == 1 else many or one + "s")
+
+
+def parse_args(argv):
+    """(paths, quiet, copy, jobs), or None when the arguments make no sense."""
+    paths, quiet, copy, jobs = [], False, False, None
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        i += 1
+        if a == "-q":
+            quiet = True
+        elif a == "--copy":
+            copy = True
+        elif a in ("-j", "--jobs") or (a.startswith("-j") and a[2:].isdigit()):
+            value = a[2:] if a not in ("-j", "--jobs") else argv[i] if i < len(argv) else ""
+            i += a in ("-j", "--jobs")
+            if not value.isdigit() or int(value) < 1:
+                return None
+            jobs = int(value)
+        else:
+            paths.append(a)
+    return (paths, quiet, copy, jobs) if len(paths) == 2 else None
+
+
 def main(argv):
-    quiet = "-q" in argv
-    args = [a for a in argv if a != "-q"]
-    if len(args) != 2:
+    for stream in (sys.stdout, sys.stderr):            # a console that cannot show a file's name prints it escaped
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+    parsed = parse_args(argv)
+    if parsed is None:
         sys.stderr.write(__doc__.split("\n\n")[1] + "\n")
         return 1
-    src, dst = args
+    (src, dst), quiet, copy, jobs = parsed
+    if os.path.isdir(src):
+        return run_folder(src, dst, jobs, copy, quiet)
     stats = {}
     try:
         with open(src, "rb") as f:

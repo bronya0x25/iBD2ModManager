@@ -107,6 +107,35 @@ for pack in sys.argv[2:]:
 print("skelconv 4.2: %d damaged copies: %d convert, %d broken, %d that 4.2 cannot carry; %d where the two tools differ" % (total, by[0], by[1], by[2], bad))
 sys.exit(1 if bad or not total else 0)
 EOF
+# The Python tool's folder mode: a tree with a binary, a JSON, a JSON skeleton beside a .skel of its name (the JSON is
+# the one taken), a JSON that is no skeleton beside a .skel of its name (the .skel is), a skeleton that is already 4.2,
+# a cut one, a texture and a hidden file. On one worker and on three it must write the bytes the single-file runs above
+# wrote, exit 1 and name the cut one. With --copy the rest comes over as it is, except the JSON skeletons and the .skel
+# a JSON stands in for. An output folder inside the input is refused.
+F="$OUT/skel42/folder"; rm -rf "$F"; mkdir -p "$F/in/a/deep" "$F/in/b" "$F/in/c" "$F/in/d" "$F/in/e"
+cp "$OUT/skel/ok_hash_neg.py.skel" "$F/in/e/pose.skel"; echo '{"name": "notes"}' > "$F/in/e/pose.json"
+cp "$OUT/skel/ok_full.py.skel" "$F/in/a/deep/full.skel"; echo atlas > "$F/in/a/deep/full.atlas"
+cp "$HERE/skel/ok_full42.json" "$F/in/b/full42.json"; echo '{"name": "a mod"}' > "$F/in/b/info.json"
+cp "$HERE/skel/ok_minimal.json" "$F/in/c/twin.json"; cp "$OUT/skel/ok_escapes.py.skel" "$F/in/c/twin.skel"
+cp "$OUT/skel42/ok_full.c.py42" "$F/in/d/new.skel"; head -c 100 "$OUT/skel/ok_full.py.skel" > "$F/in/d/cut.skel"
+cp "$F/in/d/cut.skel" "$F/in/d/.hidden.skel"
+fo() { echo "skelconv 4.2 folder: $*"; s2_fail=1; }
+folder_run() {   # <name> <options...>: one run into $F/<name>, checked against the single-file results
+  local o="$F/$1" rc=0; shift
+  python3 -I "$HERE/../tools/spine_skel41to42.py" "$F/in" "$o" "$@" -q > "$o.log" 2>&1 || rc=$?
+  [ "$rc" = 1 ] || fo "$o: exit $rc, not 1"
+  grep -q "d/cut.skel: broken" "$o.log" || fo "$o: the cut skeleton is not named"
+  cmp -s "$o/a/deep/full.skel" "$OUT/skel42/ok_full.c.py42" || fo "$o: full.skel differs"
+  cmp -s "$o/b/full42.skel" "$OUT/skel42/ok_full42.c.py42" || fo "$o: full42.skel differs"
+  cmp -s "$o/c/twin.skel" "$OUT/skel42/ok_minimal.c.py42" || fo "$o: twin.skel is not the JSON's skeleton"
+  cmp -s "$o/e/pose.skel" "$OUT/skel42/ok_hash_neg.c.py42" || fo "$o: pose.skel differs"
+}
+folder_run one -j 1; folder_run three -j 3 --copy
+[ "$(find "$F/one" -type f | wc -l | tr -d ' ')" = 4 ] || fo "one worker: not exactly the four skeletons"
+for f in a/deep/full.atlas b/info.json d/new.skel d/cut.skel e/pose.json; do cmp -s "$F/in/$f" "$F/three/$f" || fo "--copy: $f is not copied"; done
+[ "$(find "$F/three" -type f | wc -l | tr -d ' ')" = 9 ] || fo "--copy: not exactly nine files"
+rc=0; python3 -I "$HERE/../tools/spine_skel41to42.py" "$F/in" "$F/in/out" -q >/dev/null 2>&1 || rc=$?
+{ [ "$rc" = 1 ] && [ ! -e "$F/in/out" ]; } || fo "an output folder inside the input is not refused"
 # The same converter under the address and undefined-behaviour sanitizers, its allocations counted (-DSKELCONV_TRACK):
 # every skeleton above cut at every offset and damaged 3000 times. Every answer must be 0, 1 or 2, within the limits
 # on time and memory, with nothing read outside the input and nothing left allocated.

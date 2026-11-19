@@ -1,0 +1,83 @@
+{
+"skeleton": { "hash": "AbCdEfGhIjK", "spine": "4.1.24", "x": -10.5, "y": 2, "width": 100, "height": 200.25, "images": "./images/", "audio": "" },
+"bones": [
+  { "name": "root" },
+  { "name": "hip", "parent": "root", "x": 1.5, "y": -2, "rotation": 45, "length": 30, "color": "ff0000ff" },
+  { "name": "arm", "parent": "hip", "scaleX": 0.5, "scaleY": 2, "shearX": 1, "shearY": -1, "transform": "noScale", "skin": true },
+  { "name": "ik1", "parent": "root", "transform": "onlyTranslation" },
+  { "name": "pathbone", "parent": "root" }
+],
+"slots": [
+  { "name": "body", "bone": "hip", "attachment": "body_img" },
+  { "name": "face", "bone": "hip", "color": "ff00ff80", "dark": "112233", "blend": "additive" },
+  { "name": "clipslot", "bone": "root", "blend": "multiply" },
+  { "name": "pathslot", "bone": "pathbone", "blend": "screen" },
+  { "name": "end", "bone": "root" }
+],
+"ik": [ { "name": "ikc", "order": 1, "skin": true, "bones": ["hip", "arm"], "target": "ik1", "mix": 0.5, "softness": 2, "bendPositive": false, "compress": true, "stretch": true, "uniform": true } ],
+"transform": [ { "name": "tc", "order": 2, "bones": ["arm"], "target": "hip", "local": true, "relative": true, "rotation": 1, "x": 2, "y": 3, "scaleX": 4, "scaleY": 5, "shearY": 6, "mixRotate": 0.1, "mixX": 0.2, "mixScaleX": 0.3, "mixShearY": 0.4 } ],
+"path": [ { "name": "pc", "order": 3, "bones": ["pathbone"], "target": "pathslot", "positionMode": "fixed", "spacingMode": "percent", "rotateMode": "chainScale", "rotation": 10, "position": 0.5, "spacing": 3, "mixRotate": 0.7, "mixX": 0.8, "mixY": 0.9 } ],
+"skins": [
+  { "name": "default", "attachments": {
+     "body": {
+        "body_img": { "x": 1, "y": 2, "rotation": 3, "scaleX": 1.5, "scaleY": 0.5, "width": 64, "height": 32, "color": "ffffff80" },
+        "body_seq": { "type": "region", "path": "seqimg", "sequence": { "count": 4, "start": 2, "digits": 3, "setup": 1 } },
+        "body_mesh": { "type": "mesh", "uvs": [0,0, 1,0, 1,1, 0,1], "triangles": [0,1,2, 2,3,0], "vertices": [0,0, 10,0, 10,10, 0,10], "hull": 4, "edges": [0,2, 2,4, 4,6, 6,0], "width": 10, "height": 10 },
+        "body_wmesh": { "type": "mesh", "name": "named", "path": "wpath", "color": "80808080", "uvs": [0,0, 1,0, 0.5,1], "triangles": [0,1,2], "vertices": [1, 1, 0,0,1,  2, 1, 1,1,0.5, 2, 2,2,0.5,  1, 2, 3,3,1], "hull": 3 },
+        "body_fan": { "type": "mesh", "uvs": [0,0, 1,0, 1,1, 0,1, 0.5,0.5], "triangles": [0,1,4, 1,2,4], "vertices": [0,0, 10,0, 10,10, 0,10, 5,5], "hull": 4, "edges": [0,2, 2,4] },
+        "body_big": { "type": "mesh", "color": "ffffff00", "uvs": [0,0, 1,0, 1,1, 0,1], "triangles": [0,127,128, 16383,16384,65535], "vertices": [0,0, 10,0, 10,10, 0,10], "hull": 4, "edges": [128,16384, 65535,0], "sequence": { "count": 2 } },
+        "bbox": { "type": "boundingbox", "vertexCount": 3, "vertices": [0,0, 1,0, 1,1], "color": "00ff00ff" },
+        "wbox": { "type": "boundingbox", "name": "wbox_named", "vertexCount": 2, "vertices": [1, 1, 0,0,1,  2, 1, 1,1,0.5, 2, 2,2,0.5] },
+        "pt": { "type": "point", "x": 5, "y": 6, "rotation": 7 }
+     },
+     "face": {
+        "linked": { "type": "linkedmesh", "parent": "body_mesh", "skin": "other", "timelines": false, "path": "lp", "width": 3, "height": 4 },
+        "auto_linked": { "type": "mesh", "parent": "body_mesh", "uvs": [0,0], "triangles": [], "vertices": [] }
+     },
+     "clipslot": { "clip": { "type": "clipping", "end": "end", "vertexCount": 3, "vertices": [0,0, 5,0, 5,5] } },
+     "pathslot": { "pth": { "type": "path", "closed": true, "constantSpeed": false, "vertexCount": 6, "vertices": [0,0, 1,1, 2,2, 3,3, 4,4, 5,5], "lengths": [1.5, 2.5], "color": "ff7f00ff" } }
+  } },
+  { "name": "other", "bones": ["arm"], "ik": ["ikc"], "transform": ["tc"], "path": ["pc"], "attachments": { "face": { "face2": { "x": 1 }, "back": { "type": "linkedmesh", "parent": "body_mesh", "color": "00000080" }, "own_mesh": { "type": "mesh", "uvs": [0,0, 1,0, 1,1], "triangles": [0,1,2], "vertices": [0,0, 4,0, 4,4], "hull": 3 }, "own_linked": { "type": "linkedmesh", "parent": "own_mesh", "skin": "other", "sequence": { "count": 3, "start": 1, "digits": 2 } } } } },
+  { "name": "third", "attachments": { "body": { "third_linked": { "type": "linkedmesh", "parent": "own_mesh", "skin": "other" } } } }
+],
+"events": { "hit": { "int": -5, "float": 1.25, "string": "s" }, "snd": { "audio": "a.wav", "volume": 0.5, "balance": -0.25, "int": 7 }, "empty": {} },
+"animations": {
+  "idle": {
+    "slots": {
+      "body": { "attachment": [ { "time": 0, "name": "body_img" }, { "time": 0.5, "name": null }, { "time": 1 } ],
+                "rgba": [ { "time": 0, "color": "ff000080", "curve": "stepped" }, { "time": 0.5, "color": "00ff0080", "curve": [0.1,0.2,0.3,0.4, 0.1,0.2,0.3,0.4, 0.1,0.2,0.3,0.4, 0.1,0.2,0.3,0.4] }, { "time": 1, "color": "0000ff80" } ],
+                "alpha": [ { "value": 0.5 }, { "time": 0.5, "value": 0.998 }, { "time": 1, "value": 1 } ] },
+      "face": { "rgb": [ { "color": "ff0000" }, { "time": 1, "color": "00ff00", "curve": "stepped" } ],
+                "rgba2": [ { "light": "ff00ff80", "dark": "102030" }, { "time": 1, "light": "ffffffff", "dark": "ffffff" } ],
+                "rgb2": [ { "light": "ff00ff", "dark": "102030" }, { "time": 0.25, "light": "ffffff", "dark": "ffffff", "curve": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] } ],
+                "empty": [] },
+      "clipslot": { "attachment": [] }
+    },
+    "bones": {
+      "hip": { "rotate": [ { "value": 10 }, { "time": 1, "value": 20, "curve": [0.25, 10, 0.75, 20] }, { "time": 2 } ],
+               "translate": [ { "x": 1, "y": 2, "curve": "stepped" }, { "time": 1 } ],
+               "translatex": [ { "value": 3 } ], "translatey": [ { "value": 4 }, { "time": 0.5, "value": 5, "curve": [0,0,0,0] } ],
+               "scale": [ { "x": 2 }, { "time": 1, "y": 3, "curve": [0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8] } ],
+               "scalex": [ { "value": 1.5 } ], "scaley": [ { "value": 1.5 } ],
+               "shear": [ { "x": 1 }, { "time": 1, "x": 2, "y": 3 } ], "shearx": [ { "value": 9 } ], "sheary": [ { "value": 8 } ] },
+      "arm": { "rotate": [] }
+    },
+    "ik": { "ikc": [ { "mix": 0.5, "softness": 1, "bendPositive": false, "compress": true }, { "time": 1, "stretch": true, "curve": [1,2,3,4,5,6,7,8] }, { "time": 2, "curve": "stepped" } ] },
+    "transform": { "tc": [ { "mixRotate": 0.5, "mixX": 0.25, "mixScaleX": 0.75 }, { "time": 1, "mixY": 0.1, "mixScaleY": 0.2, "mixShearY": 0.3, "curve": [1,1,1,1, 2,2,2,2, 3,3,3,3, 4,4,4,4, 5,5,5,5, 6,6,6,6] } ] },
+    "path": { "pc": { "position": [ { "value": 1 }, { "time": 1, "value": 2, "curve": "stepped" } ], "spacing": [ { "value": 3 } ], "mix": [ { "mixRotate": 0.5, "mixX": 0.25 }, { "time": 1, "mixY": 0.75, "curve": [1,2,3,4,5,6,7,8,9,10,11,12] } ], "bogus": [ {"value": 1} ], "empty": [] } },
+    "attachments": {
+      "default": { "body": { "body_mesh": { "deform": [ { "time": 0 }, { "time": 0.5, "offset": 2, "vertices": [1,2,3,4], "curve": "stepped" }, { "time": 1, "vertices": [0.5], "curve": [1,2,3,4] }, { "time": 2, "vertices": [] } ] },
+                              "body_seq": { "sequence": [ { "time": 0, "mode": "loop", "index": 2, "delay": 0.1 }, { "time": 1, "mode": "pingPongReverse", "index": -1 }, { "time": 2 } ] } } },
+      "other": { "face": { "face2": { "deform": [ { "vertices": [1,2] } ], "other": [] } } }
+    },
+    "drawOrder": [ { "time": 0, "offsets": [ { "slot": "face", "offset": -1 }, { "slot": "body", "offset": 2 } ] }, { "time": 1 } ],
+    "events": [ { "time": 0, "name": "hit" }, { "time": 0.5, "name": "snd", "int": 3, "float": 2.5, "volume": 0.75, "balance": 0.5 }, { "time": 1, "name": "empty" } ]
+  },
+  "empty": {},
+  "events_only": { "events": [ { "time": 0, "name": "snd" }, { "time": 0.25, "name": "snd", "volume": 0.1, "balance": -1, "int": -40000, "float": 1e-3 }, { "time": 2, "name": "hit", "int": 70000 } ],
+                   "ik": { "ikc": [ { "mix": 1 }, { "time": 0.5, "mix": 0, "softness": 0, "bendPositive": true, "stretch": true, "compress": true, "curve": "stepped" }, { "time": 1, "mix": 0.25, "softness": 3 } ] } },
+  "draw_only": { "drawOrder": [ { "time": 0 } ] }
+},
+"_wmrk": { "anything": [1, "x", null, true], "mixed": [1, "x"] },
+"water": 1
+}

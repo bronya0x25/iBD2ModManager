@@ -64,3 +64,53 @@ for j in "$HERE"/skel/*.json; do
   elif [ "$prc" = 0 ] && ! [ -s "$OUT/skel/$b.c.skel" ]; then echo "skelconv: $b: no output"; sk_fail=1; fi
 done
 if [ $sk_fail = 0 ]; then echo "skelconv_test: ALL OK ($sk_n fixtures)"; else echo "skelconv_test: FAILED"; exit 1; fi
+# Spine 4.1 binary -> 4.2 binary (core/skelconv.c bd2_skel_41to42, the port of tools/spine_skel41to42.py) and
+# bd2_skel_version. The inputs are the 4.1 binaries just made from the fixtures (ours for our converter, the Python
+# tool's for the Python tool), ok_full42 once more without its editor data, and the skeletons skelconv_test builds by
+# hand (--synth: string tables, references and numbers that no JSON gives). Every one must give the same exit code as the
+# Python tool (0 converted, 1 broken, 2 the 4.2 binary cannot carry it) and, when converted, the same bytes.
+rm -rf "$OUT/skel42"; mkdir -p "$OUT/skel42"; s2_fail=0; s2_n=0; s2_ok=0
+said() { "$@" > "$OUT/skel42/said.log" 2>&1 || { cat "$OUT/skel42/said.log"; s2_fail=1; }; tail -1 "$OUT/skel42/said.log"; }   # runs a check: all it said when it fails, else its last line
+said "$OUT/skelconv_test" --selftest
+"$OUT/skelconv_test" --synth "$OUT/skel42" >/dev/null
+python3 -I "$HERE/../tools/spine_json2skel.py" "$HERE/skel/ok_full42.json" "$OUT/skel42/ok_full42_essential.skel" --strip-nonessential -q
+for s in "$OUT"/skel/*.c.skel "$OUT"/skel42/*.skel; do
+  b=$(basename "$s" .skel); p="$s"; case "$s" in *.c.skel) p="${s%.c.skel}.py.skel" ;; esac
+  s2_n=$((s2_n+1)); prc=0; crc=0
+  python3 -I "$HERE/../tools/spine_skel41to42.py" "$p" "$OUT/skel42/$b.py42" -q 2>/dev/null || prc=$?
+  "$OUT/skelconv_test" --to42 "$s" "$OUT/skel42/$b.c42" >/dev/null 2>&1 || crc=$?
+  if [ "$prc" != "$crc" ]; then echo "skelconv 4.2: $b: the Python tool exits $prc, ours $crc"; s2_fail=1
+  elif [ "$prc" = 0 ] && ! cmp -s "$OUT/skel42/$b.py42" "$OUT/skel42/$b.c42"; then echo "skelconv 4.2: $b: the output differs"; s2_fail=1
+  elif [ "$prc" = 0 ] && ! [ -s "$OUT/skel42/$b.c42" ]; then echo "skelconv 4.2: $b: no output"; s2_fail=1
+  elif [ "$prc" = 0 ]; then s2_ok=$((s2_ok+1)); "$OUT/skelconv_test" --mutants "$s" "$OUT/skel42/$b.pack" 500 >/dev/null; fi
+done
+[ "$s2_ok" -ge 12 ] || { echo "skelconv 4.2: only $s2_ok of $s2_n skeletons convert"; s2_fail=1; }
+said "$OUT/skelconv_test" --versions 401 "$HERE"/skel/ok_*.json "$OUT"/skel/ok_*.c.skel
+said "$OUT/skelconv_test" --versions 402 "$OUT"/skel42/*.c42
+# Damaged input: 500 copies of every skeleton that converts, each with a few bytes changed or its end cut off
+# (--mutants wrote them, with our result for each). The Python tool must give the same result and the same bytes.
+python3 -I - "$HERE/../tools/spine_skel41to42.py" "$OUT"/skel42/*.pack <<'EOF' || s2_fail=1
+import importlib.util, sys, zlib
+spec = importlib.util.spec_from_file_location("skel41to42", sys.argv[1]); tool = importlib.util.module_from_spec(spec); spec.loader.exec_module(tool)
+total = bad = 0; by = [0, 0, 0]
+for pack in sys.argv[2:]:
+    data = open(pack, "rb").read()
+    for i, line in enumerate(open(pack + ".tsv")):
+        off, n, rc, outlen, crc = (int(x) for x in line.split())
+        try: out = tool.convert(data[off:off + n]); theirs = (0, len(out), zlib.crc32(out))
+        except tool.Unsupported: theirs = (2, 0, 0)
+        except Exception: theirs = (1, 0, 0)               # Broken, or anything else the tool would die of: exit 1
+        total += 1; by[theirs[0]] += 1
+        if theirs != (rc, outlen, crc):
+            bad += 1
+            if bad <= 10: print("skelconv 4.2: %s copy %d: the Python tool gives %s, ours %s" % (pack, i, theirs, (rc, outlen, crc)))
+print("skelconv 4.2: %d damaged copies: %d convert, %d broken, %d that 4.2 cannot carry; %d where the two tools differ" % (total, by[0], by[1], by[2], bad))
+sys.exit(1 if bad or not total else 0)
+EOF
+# The same converter under the address and undefined-behaviour sanitizers, its allocations counted (-DSKELCONV_TRACK):
+# every skeleton above cut at every offset and damaged 3000 times. Every answer must be 0, 1 or 2, within the limits
+# on time and memory, with nothing read outside the input and nothing left allocated.
+clang -O1 -g -Wall -fsanitize=address,undefined -fno-sanitize-recover=undefined -DSKELCONV_TRACK -I"$CORE" "$HERE/skelconv_test.c" -o "$OUT/skelconv_robust"
+said "$OUT/skelconv_robust" --selftest
+said "$OUT/skelconv_robust" --robust 3000 "$OUT"/skel/*.c.skel "$OUT"/skel42/*.skel
+if [ $s2_fail = 0 ]; then echo "skelconv_test 4.1 -> 4.2: ALL OK ($s2_n skeletons, $s2_ok converted)"; else echo "skelconv_test 4.1 -> 4.2: FAILED"; exit 1; fi

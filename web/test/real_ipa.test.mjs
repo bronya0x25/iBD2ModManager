@@ -84,8 +84,9 @@ describeUnless(NO_IPA, "the game's IPA", () => {
   });
 
   test("every entry the patch leaves alone is the input's, byte for byte", async () => {
-    let same = 0;
+    let same = 0, total = 0;
     await withArchive(IPA, (s) => withArchive(out, async (z) => {
+      total = s.infos.length;
       const outCd = new Map(z.infos.map((zi, i) => [zi.filename, i]));
       const changed = new Set([exeName, app + "Info.plist", app + "Frameworks/" + lib.DYLIB_NAME]);
       for (let i = 0; i < s.infos.length; i++) {
@@ -101,8 +102,8 @@ describeUnless(NO_IPA, "the game's IPA", () => {
         same++;
       }
     }));
-    note(`${same} entries identical to the input`);
-    assert.ok(same > 1000);
+    note(`${same} of the input's ${total} entries identical`);
+    assert.ok(same > 100 && same > total / 2);   // most of the package, whatever its size (2.39.10 has 223 entries, 2.38.11 had 2080)
   });
 
   test("every entry reads back (CRC), and --info sees the patch", async () => {

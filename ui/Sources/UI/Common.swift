@@ -103,7 +103,7 @@ enum PanelTab: String, CaseIterable {
 
 /// Filter of the Mods tab ("Show" part of the filter menu), per target.
 enum ModStateFilter: String, CaseIterable {
-    case all, enabled, off, problems
+    case all, enabled, off, problems, compat
 
     var label: String {
         switch self {
@@ -111,6 +111,7 @@ enum ModStateFilter: String, CaseIterable {
         case .enabled: return L.filterInUse.s
         case .off: return L.filterOff.s
         case .problems: return L.filterProblems.s
+        case .compat: return L.filterCompat.s
         }
     }
 
@@ -120,8 +121,20 @@ enum ModStateFilter: String, CaseIterable {
         case .enabled: return "checkmark.circle"
         case .off: return "circle.slash"
         case .problems: return "exclamationmark.triangle"
+        case .compat: return ModCompat.symbol
         }
     }
+}
+
+/// The mark of a mod made for an older game version (ModEntry.compat): one tint and one symbol wherever it shows.
+/// Cautionary orange, not the error red, because such a mod loads and works. On a row that shows an error the
+/// error wins and the mark stays off.
+enum ModCompat {
+    static let color = Palette.warn
+    static let symbol = "clock.arrow.circlepath"
+
+    /// A Spine version as the core gives it (major * 100 + minor) in the form the mod page's note shows: 401 -> "4.1".
+    static func version(_ v: Int) -> String { "\(v / 100).\(v % 100)" }
 }
 
 /// Explicit bar appearances: in the legacy (sdk 14) mode the defaults differ from a modern app (transparent

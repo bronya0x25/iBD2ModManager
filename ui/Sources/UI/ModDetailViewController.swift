@@ -2,7 +2,8 @@
 // only; it runs while the page is on screen and the panel is open; a transport bar under it plays, pauses, scrubs and
 // picks the animation; the expand button or a tap on the picture opens it full screen),
 // the preview images (tap to open one full size), the "Use This Version" switch
-// (on = bd2ml_choose: this folder on, the target's other variants off; off = this folder off), problems, what it
+// (on = bd2ml_choose: this folder on, the target's other variants off; off = this folder off), problems, the Compat
+// note of a mod made for an older game version, what it
 // replaces (tap Replaces to copy the target name), its files (tap Location to copy the folder's path; images open full
 // size, folders open their own list) and the folder actions (rename, Finder, rescan, delete). RenameViewController is a
 // page pushed inside the panel, not a sheet.
@@ -118,6 +119,20 @@ final class ModDetailViewController: FormViewController {
             problems.append(r)
         }
         if !problems.isEmpty { sections.append(FormSection(id: "problems", header: L.problems.s, rows: problems)) }
+
+        // made for an older game version: not a problem (it loads), so its own note under them, with the lists' tag
+        if m.compat {
+            // both versions, so the player can tell the creator which one to update to; the plain note when either is unknown
+            let game = store.status.gameSpine
+            let note = m.skelVersion > 0 && game > 0
+                ? L.compatNoteVersions.f(ModCompat.version(m.skelVersion), ModCompat.version(game)) : L.compatNote.s
+            var r = FormRow(id: "compat", title: note)
+            r.titleLines = 0
+            r.symbol = ModCompat.symbol
+            r.symbolColor = ModCompat.color
+            r.accessory = .badge(L.badgeCompat.s, ModCompat.color, chevron: false)
+            sections.append(FormSection(id: "compat", rows: [r]))
+        }
 
         // target
         var target: [FormRow] = []

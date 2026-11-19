@@ -1,6 +1,6 @@
 // DuplicatesViewController.swift — Mods › Duplicate Mods: every set of two or more installed mods with the same content
 // hash (ModHashes), one section per set (header = the sets' targets), each member with its path, size, folder date and
-// "In use", plus a Delete button (one confirmation; deleting the copy in use switches the target to the copy that
+// "In use" (and Compat for a mod made for an older game version), plus a Delete button (one confirmation; deleting the copy in use switches the target to the copy that
 // stays, so its art does not change). Tapping a member opens its detail page.
 //
 // Reached from the Mods tab's "Duplicate Mods · N sets" row at the top of the list (shows the sets known from the hash
@@ -104,6 +104,13 @@ final class DuplicatesViewController: FormViewController {
             .flatMap { $0.creationDate ?? $0.contentModificationDate }
         var detail = L.duplicateRowDetail.f(rel, size, date.map { Self.dateFormatter().string(from: $0) } ?? "—")
         if m.isActive { detail += " · " + L.inUse.s }
+        if m.compat {
+            // the Compat tag after "In use", in its tint; the rest keeps the subtitle's own font and colour
+            let font = UIListContentConfiguration.subtitleCell().secondaryTextProperties.font
+            let sub = NSMutableAttributedString(string: detail + " · ", attributes: [.font: font, .foregroundColor: UIColor.secondaryLabel])
+            sub.append(NSAttributedString(string: L.badgeCompat.s, attributes: [.font: font, .foregroundColor: ModCompat.color]))
+            r.attributedSubtitle = sub
+        }
         r.subtitle = detail
         r.subtitleLines = 0
         r.valueColor = .secondaryLabel

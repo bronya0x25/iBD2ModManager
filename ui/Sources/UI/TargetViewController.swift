@@ -1,6 +1,7 @@
 // TargetViewController.swift — the variant chooser. For one target (from the Mods tab) or for every target of a
 // costume (from the Characters tab): a single-selection list per target with "Off" first, then each mod folder
-// (preview thumbnails, pack folder, state); the version in use carries the checkmark. Tapping a version calls
+// (preview thumbnails, pack folder, state); the version in use carries the checkmark, and a version made for an older
+// game version the Compat tag in front of it. Tapping a version calls
 // bd2ml_choose (that folder on, every other variant of the target off, one manager.db write); "Off" switches the
 // target off. Tapping a preview opens it full size; the ⓘ button opens the mod's detail page. Tapping the Target row
 // copies the target name, and on a costume's page tapping a row of the Names section copies that language's name
@@ -198,9 +199,11 @@ final class TargetViewController: FormViewController {
             let folder = m.folder
             r.thumb = ThumbSpec(folder: folder, height: 48)
             r.thumbTap = { [weak self] i in self?.openPreview(folder, index: i) }
+            // the Compat tag in front of the checkmark; an error in the state line wins over it
+            let compat = m.compat && !m.failed && issues.isEmpty
             r.accessory = .choice(checked: m.enabled, detailLabel: L.detailsFor.f(m.displayName), detail: { [weak self] in
                 self?.openDetail(rel)
-            })
+            }, badge: compat ? (L.badgeCompat.s, ModCompat.color) : nil)
             r.accessibilityLabel = "\(m.displayName), \(sub.string.replacingOccurrences(of: "\n", with: ", "))"
             r.action = m.enabled ? {} : { [weak self] in self?.choose(rel) }
             r.menu = { [weak self] in self?.variantMenu(rel) }

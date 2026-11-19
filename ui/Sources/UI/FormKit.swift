@@ -22,8 +22,9 @@ enum FormAccessory {
     case toggle(Bool, @MainActor (Bool) -> Void)
     /// Capsule badge, optionally followed by a chevron.
     case badge(String, UIColor, chevron: Bool)
-    /// Radio row: a checkmark when chosen, plus an info button (detail page).
-    case choice(checked: Bool, detailLabel: String, detail: @MainActor () -> Void)
+    /// Radio row: a checkmark when chosen, plus an info button (detail page). `badge`, when given, is a capsule badge in
+    /// front of them (the version chooser's Compat tag).
+    case choice(checked: Bool, detailLabel: String, detail: @MainActor () -> Void, badge: (String, UIColor)? = nil)
     case spinner
     /// UIStepper for a small whole number (the row's value text shows it); the handler gets the new value.
     case stepper(Int, ClosedRange<Int>, @MainActor (Int) -> Void)
@@ -46,7 +47,7 @@ enum FormAccessory {
         case .checkmark: return "c"
         case .toggle(let on, _): return "t\(on)"
         case .badge(let t, let c, let ch): return "b\(t)\(c.hashValue)\(ch)"
-        case .choice(let on, let l, _): return "r\(on)\(l)"
+        case .choice(let on, let l, _, let b): return "r\(on)\(l)" + (b.map { "b\($0.0)\($0.1.hashValue)" } ?? "")
         case .spinner: return "s"
         case .stepper(let v, let r, _): return "st\(v)/\(r.lowerBound)-\(r.upperBound)"
         case .button(let t, let c, let l, _): return "bt\(t)\(c.hashValue)\(l)"
@@ -356,9 +357,9 @@ final class FormCell: UITableViewCell {
             let s = stack ?? makeStack()
             s.set(badge: (t, col), checked: false, detailLabel: nil, chevron: chevron)
             accessoryView = s
-        case .choice(let checked, let label, let detail):
+        case .choice(let checked, let label, let detail, let badge):
             let s = stack ?? makeStack()
-            s.set(badge: nil, checked: checked, detailLabel: label, chevron: false)
+            s.set(badge: badge, checked: checked, detailLabel: label, chevron: false)
             onDetail = detail
             accessoryView = s
         case .spinner:
@@ -405,7 +406,7 @@ final class FormCell: UITableViewCell {
             if case .external = row.accessory { traits.insert(.link) } else { traits.insert(.button) }
         }
         if case .checkmark = row.accessory { traits.insert(.selected) }
-        if case .choice(let on, _, _) = row.accessory, on { traits.insert(.selected) }
+        if case .choice(let on, _, _, _) = row.accessory, on { traits.insert(.selected) }
         if !row.enabled { traits.insert(.notEnabled) }
         axRow.accessibilityLabel = row.accessibilityLabel ?? [row.title, sub].compactMap { $0 }.joined(separator: ", ")
         axRow.accessibilityValue = row.accessibilityValue
@@ -416,7 +417,7 @@ final class FormCell: UITableViewCell {
         var elements: [Any] = [axRow]
         switch row.accessory {
         case .toggle: if let sw = toggle { elements = [sw] }   // the switch carries the row's title
-        case .choice(_, let label, _): if !label.isEmpty, let st = stack { elements.append(st.info) }
+        case .choice(_, let label, _, _): if !label.isEmpty, let st = stack { elements.append(st.info) }
         case .stepper: if let st = stepper { elements.append(st) }
         case .button: if let b = actionButton { elements.append(b) }
         default: break

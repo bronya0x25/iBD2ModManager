@@ -1,7 +1,8 @@
 // ModsViewController.swift — the Mods tab: one row per TARGET (the Spine asset / scene prefab a mod replaces, e.g.
 // char000101, cutscene_char003604, illust_dating13, specialillust71), sectioned by type. A row shows the character
 // and costume, the kind, how many variants (mod folders) exist, which one is in use (or Off) and its preview images.
-// Tapping the preview opens it full size; tapping anywhere else opens the variant chooser (TargetViewController).
+// Its tag says Error or File issue, else Compat when the version in use was made for an older game version
+// (ModEntry.compat; the filter menu can show only those). Tapping the preview opens it full size; tapping anywhere else opens the variant chooser (TargetViewController).
 // Search covers target ids, character/costume names (all languages) and variant folder names; the filter menu
 // narrows by state and type. One mod per target can be on (core 0.5.1), so a row never has several "on".
 // Pull to refresh rescans the mods folder, which also starts the duplicate check (ModHashes, the row below).
@@ -57,6 +58,8 @@ final class ModsViewController: FormViewController {
         let type: ModType
         let hasEnabled: Bool
         let problem: Bool
+        /// The version in use is made for an older game version (the Compat filter; the row's tag unless it has an error).
+        let compat: Bool
         let haystack: String
         let sortKey: String
         var row: FormRow
@@ -151,6 +154,8 @@ final class ModsViewController: FormViewController {
             let failed = vs.contains { $0.failed }
             let fileIssues = vs.contains { $0.enabled && !store.issues(for: $0).isEmpty }
             let problem = failed || fileIssues
+            // only the version the core applies: a switched-off or shadowed compat variant changes nothing in the game
+            let compat = vs.first { $0.isActive }?.compat ?? false
 
             // the target id stays out (the chooser and the search have it): kind and versions only
             let line1 = [shown.kindLabel, L.variantCount.n(vs.count)]
@@ -186,6 +191,8 @@ final class ModsViewController: FormViewController {
                 r.accessory = .badge(L.badgeError.s, Palette.bad, chevron: true)
             } else if fileIssues {
                 r.accessory = .badge(L.badgeFileIssue.s, Palette.bad, chevron: true)
+            } else if compat {
+                r.accessory = .badge(L.badgeCompat.s, ModCompat.color, chevron: true)
             } else {
                 r.accessory = .disclosure
             }
@@ -204,7 +211,7 @@ final class ModsViewController: FormViewController {
             hay += vs.map { $0.rel }
             let haystack = hay.joined(separator: "\n").precomposedStringWithCanonicalMapping.lowercased()
             let sortKey = (costume == nil ? "1" : "0") + title
-            out.append(Item(name: name, type: type, hasEnabled: inUse != nil, problem: problem,
+            out.append(Item(name: name, type: type, hasEnabled: inUse != nil, problem: problem, compat: compat,
                             haystack: haystack, sortKey: sortKey, row: r, costume: costume, hasArt: art != nil))
         }
         out.sort { $0.sortKey.localizedStandardCompare($1.sortKey) == .orderedAscending }
@@ -258,6 +265,7 @@ final class ModsViewController: FormViewController {
             case .enabled: if !it.hasEnabled { continue }
             case .off: if it.hasEnabled { continue }
             case .problems: if !it.problem { continue }
+            case .compat: if !it.compat { continue }
             }
             if !q.isEmpty && !it.haystack.contains(q) { continue }
             byType[it.type, default: []].append(it.row)
@@ -560,7 +568,8 @@ final class ModsViewController: FormViewController {
         let inUse = vs.first { $0.isActive } ?? vs.first { $0.enabled }
         let choices = vs.map { m -> UIAction in
             let rel = m.rel
-            let a = UIAction(title: m.displayName, subtitle: m.parentPath, image: nil) { _ in
+            let sub = [m.parentPath, m.compat ? L.badgeCompat.s : nil].compactMap { $0 }.joined(separator: " · ")
+            let a = UIAction(title: m.displayName, subtitle: sub.isEmpty ? nil : sub, image: nil) { _ in
                 if let cur = ModStore.shared.mods.first(where: { $0.rel == rel }) { ModStore.shared.choose(cur) }
             }
             a.state = m.rel == inUse?.rel ? .on : .off

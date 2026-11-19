@@ -112,6 +112,12 @@ struct ModEntry: Identifiable, Hashable {
     /// The core's change signature of the folder (names, sizes, modification times; core API 5): ModHashes rehashes
     /// a mod only when it differs from the cached one.
     let sig: UInt64
+    /// The Spine version the mod's skeleton names, major * 100 + minor (401 = 4.1); 0 when none (core API 24).
+    let skelVersion: Int
+    /// Made for an older game version: the skeleton is older than the Spine the game runs and loads converted, so it
+    /// can look different from what its creator made (core API 24). False until the game's runtime is ready; the
+    /// periodic refresh picks it up then, because it is part of the entry's equality.
+    let compat: Bool
     let target: ModTarget
 
     var id: String { rel }
@@ -140,8 +146,19 @@ struct ModEntry: Identifiable, Hashable {
         spine = m.spine
         special = m.special
         sig = m.sig
+        let previewed = ModEntry.previewCompat.contains(rel)
+        skelVersion = m.skel_version == 0 && previewed ? 401 : Int(m.skel_version)
+        compat = m.compat || previewed
         target = ModTarget.infer(name)
     }
+
+    /// BD2UI_PREVIEW_COMPAT=<rel>,<rel>… (the preview hosts): these mod folders count as made for an older game
+    /// version, Spine 4.1 on a game that runs 4.2 (LoaderStatus.gameSpine). The hosts have no engine, so the core never
+    /// learns the game's Spine and reports no mod as compat.
+    fileprivate static let previewCompat: Set<String> = {
+        guard let v = ProcessInfo.processInfo.environment["BD2UI_PREVIEW_COMPAT"] else { return [] }
+        return Set(v.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    }()
     /// "Scene" for a Spine scene, "Scene · textures" for a texture-only one, "Standing · rules only" for a tweak-only one.
     var kindLabel: String {
         if special { return L.kindTextures.f(target.type.label) }
@@ -177,6 +194,9 @@ struct LoaderStatus: Equatable {
     var assetsReplaced = 0
     var gameVersion = "?"
     var loaderVersion = "?"
+    /// The Spine the game runs, major * 100 + minor (402 = 4.2); 0 until the runtime is ready (core API 24). Read in
+    /// the same refresh as the mod list, so it is in step with ModEntry.compat (the mod page's Compat note names it).
+    var gameSpine = 0
 
     init() {}
 
@@ -188,6 +208,7 @@ struct LoaderStatus: Equatable {
         assetsReplaced = Int(s.assets_replaced)
         gameVersion = s.game_version.map { String(cString: $0) } ?? "?"
         loaderVersion = s.loader_version.map { String(cString: $0) } ?? "?"
+        gameSpine = s.game_spine == 0 && !ModEntry.previewCompat.isEmpty ? 402 : Int(s.game_spine)   // BD2UI_PREVIEW_COMPAT
     }
 
     /// The IL2CPP runtime came up but the hooks could not be installed.

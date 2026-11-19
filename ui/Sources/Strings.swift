@@ -137,7 +137,7 @@ enum L: CaseIterable {
     case typeStanding, typeCutscene, typeDating, typeScene, typeNPC, typeMinigame, typeOther, idxStanding,
         idxCutscene, idxDating, idxScene, idxNPC, idxMinigame, idxOther, kindTextures, kindRulesOnly
     // MARK: Mods tab filter
-    case filterAll, filterInUse, filterOff, filterProblems, allTypes, menuShow, menuType, clearFilters
+    case filterAll, filterInUse, filterOff, filterProblems, filterCompat, allTypes, menuShow, menuType, clearFilters
     // MARK: Health and loader state
     case status, healthStarting, healthActive, healthPartial,
         healthFailed, stateWaiting, statePaused, stateHooksFailed, stateWaitingMsg, stateActiveMsg,
@@ -162,7 +162,7 @@ enum L: CaseIterable {
         langTraditionalChinese
     // MARK: Mods tab
     case modsSearchPlaceholder, importMods, variantCount, inUseAX, offOriginalArt, badgeError, badgeFileIssue,
-        needsAttention, noModsTitle, noModsMessage, noResultsFiltered, noResultsQuery, useVersion,
+        badgeCompat, needsAttention, noModsTitle, noModsMessage, noResultsFiltered, noResultsQuery, useVersion,
         turnOffOriginal, turnOn, turnOff, edit, selectAll, deselectAll, selectMods, selectedCount, deleteTargetsTitle,
         deleteTargetsMessage, toastDeletedFolders
     // MARK: Variant chooser
@@ -171,7 +171,8 @@ enum L: CaseIterable {
         grade, element, standingCutscene, names, elementFire, elementWater, elementWind, elementLight, elementDark,
         useThisVersion, deleteTitle, deleteMessage, deleteMod, deleteModEllipsis
     // MARK: Mod detail and rename
-    case modTitle, modNotFound, modNotFoundMessage, detailUseFooter, lastLoadFailed, problems, replaces, loaded,
+    case modTitle, modNotFound, modNotFoundMessage, detailUseFooter, lastLoadFailed, compatNote, compatNoteVersions,
+        problems, replaces, loaded,
         cachedNotInUse, location, files, filesFooter, replacesFooter, renameMod, folderName, folderNameHeader, renameFooter
     // MARK: Live preview (mod detail)
     case livePreview, tryAgain, previewRendering, previewWaiting, previewNoEngine, previewNothing,
@@ -315,6 +316,7 @@ extension L {
         case .filterInUse: return ["In Use", "사용 중", "使用中", "使用中", "使用中"]
         case .filterOff: return ["Off", "꺼짐", "オフ", "已关闭", "已關閉"]
         case .filterProblems: return ["Errors", "오류", "エラー", "错误", "錯誤"]
+        case .filterCompat: return ["Compat", "호환", "互換", "兼容", "相容"]
         case .allTypes: return ["All Types", "모든 유형", "すべての種類", "所有类型", "所有類型"]
         case .menuShow: return ["Show", "표시", "表示", "显示", "顯示"]
         case .menuType: return ["Type", "유형", "種類", "类型", "類型"]
@@ -429,6 +431,7 @@ extension L {
         case .offOriginalArt: return ["Off — original art", "꺼짐 — 원본 아트", "オフ — 元のアート", "关闭 — 原版美术", "關閉 — 原版美術"]
         case .badgeError: return ["Error", "오류", "エラー", "错误", "錯誤"]
         case .badgeFileIssue: return ["File issue", "파일 문제", "ファイルの問題", "文件问题", "檔案問題"]
+        case .badgeCompat: return ["Compat", "호환", "互換", "兼容", "相容"]
         case .needsAttention: return ["needs attention", "확인 필요", "要確認", "需要处理", "需要處理"]
         case .noModsTitle: return ["No Mods Yet", "아직 모드가 없습니다", "MODがまだありません", "还没有模组", "還沒有模組"]
         case .noModsMessage: return ["Import a .zip, .7z, .rar or folder, or put mod folders or archives into the {0} in the app's Documents.", ".zip·.7z·.rar 파일이나 폴더를 가져오거나 앱 Documents의 {0}에 모드 폴더나 압축 파일을 넣으세요.", ".zip・.7z・.rar かフォルダを読み込むか、アプリのDocuments内の{0}にMODフォルダやアーカイブを入れてください。", "导入 .zip、.7z、.rar 或文件夹，或把模组文件夹或压缩包放进应用 Documents 中的{0}。", "匯入 .zip、.7z、.rar 或資料夾，或把模組資料夾或壓縮檔放進 App 的 Documents 中的{0}。"]
@@ -484,6 +487,8 @@ extension L {
         case .modNotFoundMessage: return ["This mod was renamed or removed.", "이 모드는 이름이 바뀌었거나 삭제되었습니다.", "このMODは名前が変更されたか削除されました。", "此模组已被重命名或删除。", "此模組已被重新命名或刪除。"]
         case .detailUseFooter: return ["Only one version of {1} can be on: turning this one on switches the other one off.|Only one version of {1} can be on: turning this one on switches the other {0} off.", "{1}은(는) 한 번에 한 버전만 켤 수 있습니다. 이 버전을 켜면 나머지 {0}개는 꺼집니다.", "{1} でオンにできるのは1つだけです。これをオンにすると、ほかの {0} 個はオフになります。", "{1} 同时只能开启一个版本：开启此版本会关闭其余 {0} 个。", "{1} 同時只能開啟一個版本：開啟此版本會關閉其餘 {0} 個。"]
         case .lastLoadFailed: return ["The last load failed. Logs in Settings has the details.", "마지막 불러오기에 실패했습니다. 자세한 내용은 설정의 로그에 있습니다.", "前回の読み込みに失敗しました。詳細は設定の「ログ」にあります。", "上次加载失败，详情见“设置”中的“日志”。", "上次載入失敗，詳情見「設定」中的「日誌」。"]
+        case .compatNote: return ["Made for an older game version. Ask its creator for an update if it looks wrong.", "이전 게임 버전용으로 만들어졌습니다. 이상하게 보이면 제작자에게 업데이트를 요청하세요.", "以前のバージョンのゲーム向けに作られています。表示がおかしい場合は、作者に更新を依頼してください。", "为旧版游戏制作。如果显示异常，请向作者索取更新。", "為舊版遊戲製作。如果顯示異常，請向作者索取更新。"]
+        case .compatNoteVersions: return ["Made for Spine {0}. The game now uses Spine {1}. Ask its creator for an update if it looks wrong.", "Spine {0} 버전용으로 만들어졌습니다. 지금 게임은 Spine {1} 버전을 사용합니다. 이상하게 보이면 제작자에게 업데이트를 요청하세요.", "Spine {0} 向けに作られています。現在のゲームは Spine {1} を使用しています。表示がおかしい場合は、作者に更新を依頼してください。", "为 Spine {0} 制作。游戏现在使用 Spine {1}。如果显示异常，请向作者索取更新。", "為 Spine {0} 製作。遊戲現在使用 Spine {1}。如果顯示異常，請向作者索取更新。"]
         case .problems: return ["Problems", "문제", "問題", "问题", "問題"]
         case .replaces: return ["Replaces", "교체 대상", "置き換え対象", "替换", "替換"]
         case .loaded: return ["Loaded", "불러옴", "読み込み済み", "已加载", "已載入"]

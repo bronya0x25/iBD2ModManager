@@ -1,7 +1,8 @@
 // ImportHistoryViewController.swift — Import page › Import History: every mod imported (ImportHistory, manager.db
 // `ui.import_log`), newest first, one section per day ("Today", "Yesterday", then the date in the manager's language).
 // A row shows the mod folder, the target (with the character and costume when the game's character data knows them),
-// the time and where it came from (Import page, share sheet, mods folder); tapping it opens that mod's detail page. Mods that were
+// the time and where it came from (Import page, share sheet, mods folder), and the Compat tag when the mod was made for
+// an older game version; tapping it opens that mod's detail page. Mods that were
 // deleted or renamed drop out after the next rescan (ImportHistory.prune), so the list follows `.importLog` / `.mods`.
 import UIKit
 
@@ -42,6 +43,7 @@ final class ImportHistoryViewController: FormViewController {
         timeFormatter.dateStyle = .none
         timeFormatter.timeStyle = .short
         let lang = store.language
+        let compat = Set(store.mods.lazy.filter { $0.compat }.map { $0.rel })
 
         var sections: [FormSection] = []
         var currentDay: Date?
@@ -70,7 +72,7 @@ final class ImportHistoryViewController: FormViewController {
             r.subtitleLines = 0
             r.valueColor = .secondaryLabel
             r.symbol = e.source.symbol
-            r.accessory = .disclosure
+            r.accessory = compat.contains(rel) ? .badge(L.badgeCompat.s, ModCompat.color, chevron: true) : .disclosure
             r.accessibilityLabel = L.importHistoryRowAX.f(e.name, target, time, e.source.label)
             r.action = { [weak self] in
                 self?.navigationController?.pushViewController(ModDetailViewController(rel: rel), animated: true)

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cross-version test harness for a Spine 4.1 to 4.2 skeleton converter.  One Program.cs, two builds: each compiles
+       the official spine-csharp runtime of one version into the tool.  Build both, outside the repository:
+
+       dotnet build tools/spine_xver/spine_xver.csproj -c Release -p:SpineVer=41 \
+           -p:SpineCsharpSrc=/path/to/spine-runtimes-4.1/spine-csharp/src \
+           -p:BaseIntermediateOutputPath=/path/to/out/obj41/ -o /path/to/out/41
+       dotnet build tools/spine_xver/spine_xver.csproj -c Release -p:SpineVer=42 \
+           -p:SpineCsharpSrc=/path/to/spine-runtimes-4.2/spine-csharp/src \
+           -p:BaseIntermediateOutputPath=/path/to/out/obj42/ -o /path/to/out/42
+
+       SpineVer defines SPINE41 or SPINE42 for the few places where the two runtimes' APIs differ.
+       BaseIntermediateOutputPath must differ per build and end with a slash.  Run: dotnet /path/to/out/41/spine_xver.dll -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <AssemblyName>spine_xver</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0168;CS0219;CS0162;CS0414;CS0649;CS0169;CS8981;CS0618;SYSLIB0050;CS1591;CS1570;CS1572;CS1573;CS1574;CS1587;CA2022</NoWarn>
+    <DefineConstants>$(DefineConstants);SPINE$(SpineVer)</DefineConstants>
+  </PropertyGroup>
+  <Target Name="CheckSpineArguments" BeforeTargets="CoreCompile">
+    <Error Condition="'$(SpineVer)' != '41' And '$(SpineVer)' != '42'" Text="Pass -p:SpineVer=41 or -p:SpineVer=42." />
+    <Error Condition="!Exists('$(SpineCsharpSrc)/Skeleton.cs')" Text="Pass -p:SpineCsharpSrc=&lt;spine-runtimes&gt;/spine-csharp/src of the matching version (no Skeleton.cs in '$(SpineCsharpSrc)')." />
+  </Target>
+  <ItemGroup Condition="'$(SpineCsharpSrc)' != ''">
+    <Compile Include="$(SpineCsharpSrc)/**/*.cs" />
+  </ItemGroup>
+</Project>

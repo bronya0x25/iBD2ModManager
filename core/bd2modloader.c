@@ -5513,6 +5513,7 @@ static struct {   // resolved once, at the first start
         *AS_SetAnimation, *AS_Update, *AS_Apply, *AS_ClearTrack, *Sk_SetToSetupPose, *Sk_UpdateWorldTransform, *Sk_GetBounds,
         *Tex2D_ReadPixels3, *Tex2D_GetWritable, *Res_FindAll, *Graphic_get_material, *Mat_get_shader, *GO_SetActive;
     FieldInfo *SG_additive, *SG_multiply, *SG_screen;
+    bool sk42;   // the game runs Spine 4.2 or newer: Skeleton.UpdateWorldTransform takes how physics is applied, Skeleton.GetBounds a clipper (0.8.1)
 } PR;
 
 // ---- engine calls: the first failure of a step names the method and the exception, then the step's other calls are skipped
@@ -5655,8 +5656,12 @@ static bool pv_resolve(void) {   // main thread, once
     { const char *t[] = { "System.Int32", "System.String", "System.Boolean" }; PR.AS_SetAnimation = pv_ms(PR.AnimationState, "AnimationState", "SetAnimation", 3, t, true); }
     PR.AS_Update = pv_m(PR.AnimationState, "AnimationState", "Update", 1, true); PR.AS_Apply = pv_m(PR.AnimationState, "AnimationState", "Apply", 1, true);
     PR.AS_ClearTrack = pv_m(PR.AnimationState, "AnimationState", "ClearTrack", 1, true);
-    PR.Sk_SetToSetupPose = pv_m(PR.Skeleton, "Skeleton", "SetToSetupPose", 0, true); PR.Sk_UpdateWorldTransform = pv_m(PR.Skeleton, "Skeleton", "UpdateWorldTransform", 0, true);
-    PR.Sk_GetBounds = pv_m(PR.Skeleton, "Skeleton", "GetBounds", 5, true);
+    // Spine 4.2 changed two of the skeleton's methods (0.8.1): UpdateWorldTransform() became UpdateWorldTransform(Physics),
+    // and GetBounds got a sixth parameter, a clipper that may be null. 4.1 has a one-parameter UpdateWorldTransform(Bone)
+    // of its own, so which one is meant goes by the Spine the game runs, not by what happens to be found.
+    PR.sk42 = bd2_game_spine() >= 402;
+    PR.Sk_SetToSetupPose = pv_m(PR.Skeleton, "Skeleton", "SetToSetupPose", 0, true); PR.Sk_UpdateWorldTransform = pv_m(PR.Skeleton, "Skeleton", "UpdateWorldTransform", PR.sk42 ? 1 : 0, true);
+    PR.Sk_GetBounds = pv_m(PR.Skeleton, "Skeleton", "GetBounds", PR.sk42 ? 6 : 5, true);
     PR.TrackEntry = il2cpp_class_from_name(sc, "Spine", "TrackEntry");
     PR.AS_GetCurrent = pv_m(PR.AnimationState, "AnimationState", "GetCurrent", 1, false); PR.AS_set_TimeScale = pv_m(PR.AnimationState, "AnimationState", "set_TimeScale", 1, false);
     PR.TE_set_TrackTime = pv_m(PR.TrackEntry, "TrackEntry", "set_TrackTime", 1, false); PR.TE_get_AnimationTime = pv_m(PR.TrackEntry, "TrackEntry", "get_AnimationTime", 0, false);
@@ -5981,8 +5986,13 @@ static void pv_requery_native(bool force) {
 }
 
 // ---- the animation's bounds: setup pose, or the animation sampled at PV_SAMPLES times (union), in skeleton units
+enum { SK_PHYSICS_NONE = 0, SK_PHYSICS_RESET = 1 };   // Spine.Skeleton.Physics (4.2): not applied / reset to the current pose
+static void pv_update_world(int32_t physics, bool *ok) {   // Skeleton.UpdateWorldTransform, with 4.2's argument where the game has it
+    void *a[1] = { &physics };
+    pv_inv(PR.Sk_UpdateWorldTransform, PW.skel, PR.sk42 ? a : NULL, "Skeleton.UpdateWorldTransform", ok);
+}
 static bool pv_bounds_now(float out[4], bool *ok) {
-    float x = 0, y = 0, w = 0, h = 0; Il2CppArray *vb = NULL; void *a[5] = { &x, &y, &w, &h, &vb };
+    float x = 0, y = 0, w = 0, h = 0; Il2CppArray *vb = NULL; void *a[6] = { &x, &y, &w, &h, &vb, NULL };   // the sixth is 4.2's clipper: none
     pv_inv(PR.Sk_GetBounds, PW.skel, a, "Skeleton.GetBounds", ok);
     if (!*ok || !(w > 0) || !(h > 0) || !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)) return false;
     if (out[2] <= 0) { out[0] = x; out[1] = y; out[2] = w; out[3] = h; return true; }
@@ -6000,13 +6010,13 @@ static bool pv_sample_bounds(bool *ok) {
             float dt = i ? PW.anim_dur / PV_SAMPLES : 0.0f; void *ua[1] = { &dt };
             pv_inv(PR.AS_Update, PW.state, ua, "AnimationState.Update", ok);
             void *aa[1] = { PW.skel }; pv_inv(PR.AS_Apply, PW.state, aa, "AnimationState.Apply", ok);
-            pv_inv(PR.Sk_UpdateWorldTransform, PW.skel, NULL, "Skeleton.UpdateWorldTransform", ok);
+            pv_update_world(SK_PHYSICS_NONE, ok);   // sampling poses for their bounds: physics stays out of it
             pv_bounds_now(b, ok);
         }
         void *ca[1] = { &track }; pv_inv(PR.AS_ClearTrack, PW.state, ca, "AnimationState.ClearTrack(0)", ok);
     }
     pv_inv(PR.Sk_SetToSetupPose, PW.skel, NULL, "Skeleton.SetToSetupPose", ok);
-    pv_inv(PR.Sk_UpdateWorldTransform, PW.skel, NULL, "Skeleton.UpdateWorldTransform", ok);
+    pv_update_world(SK_PHYSICS_RESET, ok);          // back in the setup pose: physics starts from there
     if (b[2] <= 0) pv_bounds_now(b, ok);
     if (an) { void *sa[3] = { &track, an, &loop }; pv_get(PR.AS_SetAnimation, PW.state, sa, "AnimationState.SetAnimation(0, name, true)", ok); }
     if (!*ok) return false;

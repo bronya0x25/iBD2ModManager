@@ -4849,7 +4849,7 @@ static void chr_read_hash(char *out, size_t cap) {
     for (size_t i = 0; i < n; i++) if (!isalnum((unsigned char)out[i])) { out[i] = 0; break; }
 }
 static void chr_cache_path(char *out, size_t cap, const char *name) { snprintf(out, cap, "%s/cache/%s", bd2ml_base_dir(), name); }
-#define CHR_DATA_REV "12"   // bumped when the rows' meaning changes (2: exact CostumeTable rows, pack costumes left out, dating by episode group; 10 / 11: a skin names its costume and its kind; 12: art under another id than its costume's is listed, by the design table), so the same loader version rebuilds once
+#define CHR_DATA_REV "13"   // bumped when the rows' meaning changes (2: exact CostumeTable rows, pack costumes left out, dating by episode group; 10 / 11: a skin names its costume and its kind; 12: art under another id than its costume's is listed, by the design table; 13: so is an art whose only costume is a 1xxxxx row the common tables name), so the same loader version rebuilds once
 static void chr_source_string(char *out, size_t cap, const char *hash) { snprintf(out, cap, "%s|%s|%s|%s.%s", bd2_game_version(), bd2_game_build(), hash, BD2ML_LOADER_VERSION, CHR_DATA_REV); }
 static bool chr_cache_current(void) {   // manager.db holds rows built from this game version and this catalog (a new loader rebuilds once)
     char have[200] = ""; if (!bd2_db_meta_get("characters_source", have, sizeof have) || !have[0]) return false;
@@ -5167,8 +5167,12 @@ static void chr_build_one(chrow_t *r) {
         // A pack costume's name ids belong to its pack's text tables, not the common NameTextTable: no name from the
         // common tables, and the row is left out of the manager's list. The costume rows 1xxxxx count as pack rows
         // too: they are copies of other costumes (100301 is costume 000301 again) and never the art's own costume.
+        // One kind of 1xxxxx row is listed: the costume of an art no other costume has (chr_art_owner prefers every
+        // other costume, so r->art_of is such a row only then: 168001, a companion a story chapter lends, is the
+        // costume of the art 068002), when it is no pack costume and the common name table has its name.
         int32_t cid = RD_I32(ct, CH.o_ct_id);
-        if (r->pack != 0 || (cid >= 100000 && cid < 200000)) { r->pack_row = true; chr_note_id(CH.pack_ids, sizeof CH.pack_ids, &CH.pack_rows, r->id); }
+        bool lent = r->art_of == cid && r->pack == 0 && r->name_tid > 0 && chr_lookup(CH.nidx, CH.nn, r->name_tid) != NULL;
+        if (r->pack != 0 || (cid >= 100000 && cid < 200000 && !lent)) { r->pack_row = true; chr_note_id(CH.pack_ids, sizeof CH.pack_ids, &CH.pack_rows, r->id); }
         int32_t u = r->unique_char; void *b[1] = { &u }; Il2CppObject *mgr = rdm_instance();
         Il2CppObject *ch = mgr ? invoke(CH.CharByUnique, mgr, b, "RawDataManager.GetCharTableByBaseUniqueChar") : NULL;
         if (ch) {
@@ -5267,7 +5271,7 @@ static void chr_finish(void) {
         LOG(CHARS, "skins: %d row(s) in the PrestigeSkinTable, %d with Spine art in the catalog: %s", CH.nprestige, shown, line);
     }
     if (CH.art_rows) LOG(CHARS, "%d art id(s) are not their costume's id, named and grouped by the costume the design table gives: %s", CH.art_rows, CH.art_ids);
-    if (CH.pack_rows) LOG(CHARS, "%d catalog id(s) left out of the list (the costume row found for them is a pack row or a 1xxxxx copy of another costume, and no design row names their art): %s", CH.pack_rows, CH.pack_ids);
+    if (CH.pack_rows) LOG(CHARS, "%d catalog id(s) left out of the list (the costume row found for them is a pack row, or a 1xxxxx row that is a copy of another costume or has no name in the common table): %s", CH.pack_rows, CH.pack_ids);
     if (CH.other_rows) LOGW(CHARS, "%d costume(s) not in the CostumeTable list, and the game's by-id helper answered another row for them: %s", CH.other_rows, CH.other_ids);
     char label[96], source[200]; snprintf(label, sizeof label, "game %s · catalog %.8s", bd2_game_version(), CH.cat_hash); chr_source_string(source, sizeof source, CH.cat_hash);
     if (ok) ok = bd2_db_characters_replace(cs, k, dt, nmap, label, source, stamp, CH.cur_lang, CH.nrows - with_costume);

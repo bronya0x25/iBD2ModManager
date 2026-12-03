@@ -38,6 +38,11 @@ enum FormAccessory {
     /// A determinate progress bar (0…1) under the title, e.g. "Imported 3 of 12" (ProgressRowContent: the title keeps
     /// the row's whole width, so it is never cut short).
     case progress(Float)
+    /// A segmented control with one segment per title and `selected` chosen (out of range: none). `enabled` greys out
+    /// single segments (nil or a missing entry: enabled); a disabled row greys out the whole control. The handler gets
+    /// the index the user picked. The control takes at most half the row (FormCell.fitSegmented) and the title wraps
+    /// beside it instead of being cut short. Give the row no `action`: a tap beside the control does nothing.
+    case segmented([String], selected: Int, enabled: [Bool]? = nil, @MainActor (Int) -> Void)
 
     var signature: String {
         switch self {
@@ -53,6 +58,8 @@ enum FormAccessory {
         case .button(let t, let c, let l, _): return "bt\(t)\(c.hashValue)\(l)"
         case .symbolButton(let s, let busy, _): return "sb\(s)\(busy)"
         case .progress(let v): return "p\(v)"
+        case .segmented(let titles, let sel, let en, _):
+            return "sg\(titles.joined(separator: "\u{1F}"))/\(sel)/" + (en ?? []).map { $0 ? "1" : "0" }.joined()
         }
     }
 }
@@ -190,6 +197,7 @@ final class FormCell: UITableViewCell {
     private var onDetail: (@MainActor () -> Void)?
     private var onStep: (@MainActor (Int) -> Void)?
     private var onButton: (@MainActor () -> Void)?
+    private var onSegment: (@MainActor (Int) -> Void)?
     private var onThumbTap: (@MainActor (Int) -> Void)?
     /// A loaded preview (not the placeholder tile) is on screen.
     private var thumbShown = false
@@ -197,6 +205,7 @@ final class FormCell: UITableViewCell {
     private var axElements: [Any] = []
     private var toggle: UISwitch?
     private var stepper: UIStepper?
+    private var segmented: UISegmentedControl?
     private var actionButton: CapsuleButton?
     private var symbolButton: SymbolButton?
     private var stack: AccessoryStack?
@@ -238,6 +247,8 @@ final class FormCell: UITableViewCell {
         }
         c.text = row.title
         c.textProperties.numberOfLines = row.titleLines
+        // beside a segmented control the title wraps: the control keeps its width, the title is never cut short
+        if case .segmented = row.accessory { c.textProperties.numberOfLines = 0 }
         if let f = row.titleFont { c.textProperties.font = f }
         if row.monospaced { c.textProperties.font = .monospaced(.body) }
         switch row.style {
@@ -333,6 +344,7 @@ final class FormCell: UITableViewCell {
         onDetail = nil
         onStep = nil
         onButton = nil
+        onSegment = nil
         onThumbTap = nil
         if row.thumb != nil { onThumbTap = row.thumbTap }
         if onThumbTap != nil && thumbGesture == nil {
@@ -391,6 +403,22 @@ final class FormCell: UITableViewCell {
             accessoryView = b
         case .progress:
             break   // drawn under the title by ProgressRowContent
+        case .segmented(let titles, let sel, let en, let h):
+            let sc = segmented ?? makeSegmented()
+            // the segments are rebuilt only when their titles change (another row, another language)
+            let current = (0..<sc.numberOfSegments).map { sc.titleForSegment(at: $0) ?? "" }
+            if current != titles {
+                sc.removeAllSegments()
+                for (i, t) in titles.enumerated() { sc.insertSegment(withTitle: t, at: i, animated: false) }
+            }
+            for i in 0..<titles.count { sc.setEnabled(en.map { i >= $0.count || $0[i] } ?? true, forSegmentAt: i) }
+            sc.isEnabled = row.enabled
+            // set only when it differs, so a pick the user just made is not set again
+            let want = titles.indices.contains(sel) ? sel : UISegmentedControl.noSegment
+            if sc.selectedSegmentIndex != want { sc.selectedSegmentIndex = want }
+            onSegment = h
+            accessoryView = sc
+            fitSegmented(cellWidth: bounds.width)
         }
         let tappable = row.action != nil && row.enabled
         selectionStyle = tappable ? .default : .none
@@ -434,8 +462,17 @@ final class FormCell: UITableViewCell {
     }
 
     override func layoutSubviews() {
+        fitSegmented(cellWidth: bounds.width)   // before the cell places its accessory and content view
         super.layoutSubviews()
         axRow.accessibilityFrameInContainerSpace = bounds
+    }
+
+    /// The table measures a row at its real width here: the segmented control is sized for that width first, so the
+    /// title wraps where it will be drawn.
+    override func systemLayoutSizeFitting(_ targetSize: CGSize, withHorizontalFittingPriority h: UILayoutPriority,
+                                          verticalFittingPriority v: UILayoutPriority) -> CGSize {
+        fitSegmented(cellWidth: targetSize.width)
+        return super.systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: h, verticalFittingPriority: v)
     }
 
     /// Multi-select mode: the row's element says whether it is picked.
@@ -519,6 +556,32 @@ final class FormCell: UITableViewCell {
         return s
     }
 
+    private func makeSegmented() -> UISegmentedControl {
+        let s = UISegmentedControl()
+        s.addTarget(self, action: #selector(segmentChanged(_:)), for: .valueChanged)
+        segmented = s
+        return s
+    }
+
+    /// The share of the row a segmented control may take at most: the symbol and the title keep the rest.
+    private static let segmentedShare: CGFloat = 0.5
+
+    /// Sizes the segmented control (when it is the accessory) for a cell `cellWidth` points wide: equal segments as
+    /// wide as the widest title, as UIKit draws them. When that is more than half the row, each segment is as wide as
+    /// its own title, and the whole is at most half the row (UIKit then cuts the titles short).
+    private func fitSegmented(cellWidth: CGFloat) {
+        guard let sc = segmented, accessoryView === sc, cellWidth > 0 else { return }
+        let cap = floor(cellWidth * Self.segmentedShare)
+        sc.apportionsSegmentWidthsByContent = false
+        var size = sc.intrinsicContentSize
+        if size.width > cap {
+            sc.apportionsSegmentWidthsByContent = true
+            size = sc.intrinsicContentSize
+        }
+        let fit = CGSize(width: min(ceil(size.width), cap), height: ceil(size.height))
+        if sc.frame.size != fit { sc.frame.size = fit }
+    }
+
     private func makeActionButton() -> CapsuleButton {
         let b = CapsuleButton(type: .system)
         b.addTarget(self, action: #selector(buttonTapped), for: .touchUpInside)
@@ -543,6 +606,9 @@ final class FormCell: UITableViewCell {
     @objc private func toggled(_ s: UISwitch) { onToggle?(s.isOn) }
     @objc private func detailTapped() { onDetail?() }
     @objc private func stepped(_ s: UIStepper) { onStep?(Int(s.value.rounded())) }
+    @objc private func segmentChanged(_ s: UISegmentedControl) {
+        if s.selectedSegmentIndex != UISegmentedControl.noSegment { onSegment?(s.selectedSegmentIndex) }
+    }
     @objc private func buttonTapped() { onButton?() }
 }
 

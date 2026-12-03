@@ -90,7 +90,7 @@ private func onMain(_ body: @escaping @MainActor () -> Void) {
 }
 
 enum BD2UIInfo {
-    static let version = "0.8.1"
+    static let version = "0.8.2"
     /// The project's site: the patcher page with versions.json beside it. It is the only address the manager knows.
     /// The repository and the release pages are paths on it that redirect to where the project is hosted
     /// (web/_redirects), so a build that is already installed still finds them after the hosting moved.

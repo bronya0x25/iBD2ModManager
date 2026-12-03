@@ -2628,6 +2628,9 @@ static void dm_check_swap_graphic(Il2CppObject *self, const char *who) {
         }
     }
     if (note.replaced) swap_log(&note, who, level, extra);
+#ifdef BD2_EXT
+    if (note.name[0]) ext_mod_skeleton(sda, note.name);
+#endif
     schedule_spine_tweaks(self);
 }
 static void dmv_SG_Rebuild(Il2CppObject *self, int32_t update, const MethodInfo *mi) { dm_check_swap_graphic(self, "SkeletonGraphic.Rebuild"); dmo_SG_Rebuild(self, update, mi); }
@@ -2643,9 +2646,12 @@ static void dmv_SR_Initialize(Il2CppObject *self, bool overwrite, bool quiet, co
     e->sda = sda; e->epoch = dm_epoch();
     if (fresh) dm_note_prefab(self);
     bool valid = *(bool *)((char *)self + R.off_SR_valid);
-    swap_note_t note; note.replaced = false;
+    swap_note_t note; note.replaced = false; note.name[0] = 0;
     if (!valid && sda) replace_spine_data(sda, self, "SkeletonRenderer.Initialize", &note);
     orig(self, overwrite, quiet, mi);
+#ifdef BD2_EXT
+    if (note.name[0]) ext_mod_skeleton(sda, note.name);
+#endif
     if (note.replaced) {   // the component parsed the mod's data in that call: did Spine accept it?
         bool ok = *(bool *)((char *)self + R.off_SR_valid);
         swap_log(&note, k == R.SkeletonAnimation ? "SkeletonAnimation.Initialize" : k == R.SkeletonMecanim ? "SkeletonMecanim.Initialize" : "SkeletonRenderer.Initialize", ok ? 0 : 1,

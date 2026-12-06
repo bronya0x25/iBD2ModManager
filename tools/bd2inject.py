@@ -266,9 +266,11 @@ def disable_window_restoration(bundle_id):
     """After a crash, the "reopen windows" alert at the next launch keeps the game from starting, and every failed
     start brings it back. Turning off window-state restoration for the game (harmless for a PlayCover game) breaks the loop."""
     prefs = os.path.join(HOME, "Library/Containers", bundle_id, "Data/Library/Preferences", bundle_id)
-    if not os.path.exists(prefs + ".plist"): return
+    # Before the game's first start it has no container yet: nothing to write into (the install after that start does it).
+    if not os.path.isdir(os.path.dirname(prefs)): return
     # The game keeps its own preferences in that plist too: the keys are written once, and only while the game is
-    # closed, so nothing the game has not flushed yet is lost.
+    # closed, so nothing the game has not flushed yet is lost. A missing plist gets them as well: PlayCover's "Clear
+    # Preferences" deletes the file and the two keys with it, and the loop is back at the next crash (2026-12-04).
     r = subprocess.run(["defaults", "read", prefs, "ApplePersistenceIgnoreState"], capture_output=True, text=True)
     if r.returncode == 0 and r.stdout.strip() == "1":
         return

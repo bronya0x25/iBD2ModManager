@@ -4427,10 +4427,40 @@ static void install_keychain_compat(void) {
         ok ? "installed" : "NOT installed (methods missing)", class_getName(c), KC_TRACE_MAX);
 }
 
+// ---------------------------------------------------------------- window restoration stays off (PlayCover) ----
+// After a crash, or when the game ended while it was in front, macOS arms its "quit unexpectedly while reopening
+// windows" alert for the next launch. Under PlayCover the alert's window becomes the app's first scene, Unity makes
+// its first screen surface on it with no size ("MTLTextureDescriptor has width of zero") and aborts, which arms the
+// alert again: a crash at every launch. Two keys in the game's own preferences turn window restoration off for the
+// game and end that. tools/bd2inject.py writes them at install, but they go with the file: PlayCover's "Clear
+// Preferences" deletes it, and the loop is back at the next unclean end (2026-12-04). So the loader keeps them there
+// itself. This runs from the constructor, before the application object exists, so AppKit already reads the new
+// values at this very launch. Only when one is missing or wrong are they written, and that is said once.
+#if TARGET_OS_MACCATALYST
+static void keep_window_restoration_off(void) {
+    bool playcover = false;   // only there: another host of this build keeps its own choice
+    for (uint32_t i = 0, n = _dyld_image_count(); i < n && !playcover; i++) { const char *nm = _dyld_get_image_name(i); playcover = nm && strstr(nm, "PlayTools.framework/") != NULL; }
+    if (!playcover) return;
+    CFStringRef app = kCFPreferencesCurrentApplication;
+    Boolean has_ignore = false, has_keeps = false;
+    bool ignore = CFPreferencesGetAppBooleanValue(CFSTR("ApplePersistenceIgnoreState"), app, &has_ignore) && has_ignore;
+    bool keeps = CFPreferencesGetAppBooleanValue(CFSTR("NSQuitAlwaysKeepsWindows"), app, &has_keeps) || !has_keeps;   // not set counts as not ours
+    if (ignore && !keeps) return;
+    CFPreferencesSetAppValue(CFSTR("ApplePersistenceIgnoreState"), kCFBooleanTrue, app);
+    CFPreferencesSetAppValue(CFSTR("NSQuitAlwaysKeepsWindows"), kCFBooleanFalse, app);
+    bool saved = CFPreferencesAppSynchronize(app);
+    LOGL(saved ? 0 : 1, COMPAT, "window restoration: switched off for the game (its preferences did not say so: a new or cleared preferences file)%s",
+         saved ? "" : "; not saved, so it holds for this launch only");
+}
+#endif
+
 __attribute__((constructor)) static void bd2modloader_init(void) {
     bd2_log_rotate(2L << 20);   // keep one previous log (bd2modloader.log.1) once it passes 2 MiB
     bd2_log_session_header();
     log_previous_session();   // before this session writes memory.csv
+#if TARGET_OS_MACCATALYST
+    keep_window_restoration_off();   // before AppKit decides whether to reopen windows
+#endif
     // Start the Swift UI layer (ui/Sources/Entry.swift) when this build has one. It only registers the ui-ready
     // callback and scene observers here; windows are created later on the main thread. Looked up with dlsym so a
     // core-only build (./build.sh --core-only) links without it.

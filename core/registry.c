@@ -1,9 +1,16 @@
 // registry.c — mod registry: the one mods/ folder + manager.db.
 //
-//  * mods/     BrownDustX folder rules: depth <= 5, a folder holding exactly one *.modfile (intro.modfile ignored)
-//              is a mod and a leaf; a .modfile directly in the root is ignored with a warning. Every mod is ON
-//              unless its path relative to mods/ is listed in manager.db (table disabled_mods, state.c), so
+//  * mods/     The folder rules: a folder below mods/ holding exactly one *.modfile (intro.modfile ignored) is a mod
+//              and a leaf, however deep it lies (0.9.0; five levels at most before). The folders above it only group
+//              mods (by creator, by source ...). A .modfile directly in the root is ignored with a warning. Every mod is
+//              ON unless its path relative to mods/ is listed in manager.db (table disabled_mods, state.c), so
 //              dropping a folder in by hand is all it takes and the manager only records exceptions.
+//              What the walk leaves out, said once per session and folder: a folder whose path does not fit the
+//              registry's fields (BD2_REL_MAX bytes below mods/), a link that leads back into the folders above it,
+//              and anything below SCAN_MAX_DEPTH levels (a guard for the stack, no real tree gets there).
+//  * Moves     A mod folder that is moved or renamed (by hand, in Files or Finder) keeps its switch (0.9.0): the scan
+//              remembers every mod it listed (manager.db, table known_mods: rel, target, change signature), and a
+//              folder that is gone while a new one has its target and signature is that folder (carry_moved).
 //  * Precedence for a target name: the first ENABLED entry in scan order (sorted by path) wins. Losers stay listed
 //    with conflict=true and are not loaded; a disabled entry gets conflict=true when an active mod already owns
 //    its name (enabling it would not take effect until the owner is switched off).
@@ -79,7 +86,7 @@ static bool manager_write(const strvec *disabled) {
 
 // ---------------------------------------------------------------- scanning ----
 typedef struct {
-    char name[128], folder[1024], rel[512], modfile[1300];
+    char name[128], folder[1024], rel[BD2_REL_MAX + 1], modfile[1300];
     bool spine, special;
     uint64_t sig;
     bool has_mix; float mix;
@@ -91,8 +98,27 @@ static cand_t *cand_push(candvec *c) {
     cand_t *x = &c->v[c->n++]; memset(x, 0, sizeof *x); return x;
 }
 
-static void scan_dir(const char *root, const char *dir, int depth, candvec *out) {
-    if (depth > 5) return;
+static uint64_t fnv1a(const char *s) { uint64_t h = 1469598103934665603ull; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ull; } return h; }
+static uint64_t mix64(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ull; x ^= x >> 33; return x; }
+
+#define SCAN_MAX_DEPTH 64   // levels below mods/ the walk goes: a guard for its stack, not a folder rule
+typedef struct { dev_t dev; ino_t ino; } dirid;
+// A folder the walk leaves out is said once per session (the scan runs at every rescan). `rel`: its path below mods/.
+static void scan_skipped(const char *rel, const char *why) {
+    static uint64_t seen[128]; static int n;
+    uint64_t h = mix64(fnv1a(rel)) ^ fnv1a(why);
+    for (int i = 0; i < n; i++) if (seen[i] == h) return;
+    if (n < 128) seen[n++] = h;
+    LOGW(MODS, "scan: '%s' ignored (%s)", rel, why);
+}
+// `trail`: the folders from mods/ down to `dir` (device and inode), so a link that leads back into them ends the walk
+// there. Links are followed otherwise (a mods folder may hold a link to a pack elsewhere).
+static void scan_dir(const char *root, const char *dir, int depth, dirid *trail, candvec *out) {
+    size_t rl = strlen(root);
+    const char *rel = dir + rl + (dir[rl] == '/' ? 1 : 0);
+    struct stat self; if (stat(dir, &self) != 0) return;
+    for (int i = 0; i < depth; i++) if (trail[i].dev == self.st_dev && trail[i].ino == self.st_ino) { scan_skipped(rel, "a link back into the folders above it"); return; }
+    trail[depth].dev = self.st_dev; trail[depth].ino = self.st_ino;
     strvec ents = {0};
     if (list_dir_sorted(dir, &ents) < 0) return;
     int modfiles = 0; const char *modfile = NULL; char rootnames[300] = ""; size_t rn = 0;
@@ -107,8 +133,7 @@ static void scan_dir(const char *root, const char *dir, int depth, candvec *out)
             snprintf(c->name, sizeof c->name, "%.*s", (int)(strlen(modfile) - 8), modfile);
             for (char *p = c->name; *p; p++) *p = (char)tolower((unsigned char)*p);
             snprintf(c->folder, sizeof c->folder, "%s", dir);
-            size_t rl = strlen(root);
-            snprintf(c->rel, sizeof c->rel, "%s", dir + rl + (dir[rl] == '/' ? 1 : 0));
+            snprintf(c->rel, sizeof c->rel, "%s", rel);
             snprintf(c->modfile, sizeof c->modfile, "%s/%s", dir, modfile);
             for (int i = 0; i < ents.n; i++)
                 if (has_suffix_ci(ents.v[i], ".skel") || has_suffix_ci(ents.v[i], ".json") || has_suffix_ci(ents.v[i], ".atlas")) c->spine = true;
@@ -120,15 +145,21 @@ static void scan_dir(const char *root, const char *dir, int depth, candvec *out)
         static char last[300];
         if (strcmp(last, rootnames) != 0) { snprintf(last, sizeof last, "%s", rootnames); if (modfiles) LOGW(MODS, "scan: %s in the mods root ignored (a mod must be in a folder of its own)", rootnames); }
     }
+    size_t dl = strlen(dir);
     for (int i = 0; i < ents.n; i++) {
-        char sub[1300]; snprintf(sub, sizeof sub, "%s/%s", dir, ents.v[i]);
-        struct stat st; if (stat(sub, &st) == 0 && S_ISDIR(st.st_mode)) scan_dir(root, sub, depth + 1, out);
+        char sub[1300]; size_t el = strlen(ents.v[i]);
+        if (dl + 1 + el >= sizeof sub) continue;   // no file system hands out such a path
+        snprintf(sub, sizeof sub, "%s/%s", dir, ents.v[i]);
+        struct stat st; if (stat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        const char *subrel = sub + rl + 1;   // sub is root + "/" + its path below mods/
+        // a folder is taken only when its path fits the registry's fields whole: a cut path would name another folder
+        if (dl + 1 + el >= sizeof ((cand_t *)0)->folder || dl + el - rl > BD2_REL_MAX) { scan_skipped(subrel, "its path is longer than " BD2_REL_MAX_TEXT " bytes below mods/"); continue; }
+        if (depth >= SCAN_MAX_DEPTH) { scan_skipped(subrel, "more than 64 folders deep"); continue; }
+        scan_dir(root, sub, depth + 1, trail, out);
     }
     sv_free(&ents);
 }
 
-static uint64_t fnv1a(const char *s) { uint64_t h = 1469598103934665603ull; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ull; } return h; }
-static uint64_t mix64(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ull; x ^= x >> 33; return x; }
 // Content signature of a mod folder: name/size/mtime of its direct files (order independent).
 // Change signature of a mod folder: names, sizes and mtimes of every regular file below it (dot entries skipped,
 // depth <= 4, so textures/ and nested rule folders count). Equal values mean "nothing changed since"; the loader uses
@@ -163,6 +194,84 @@ static void parse_modfile_meta(cand_t *c) {
         if (t->d[i].has_defaultmix && !c->has_mix) { c->has_mix = true; c->mix = t->d[i].defaultmix; }
     }
     bd2_tweaks_free(t);
+}
+
+// ---------------------------------------------------------------- moved folders ----
+// The mods the last scan listed, sorted by rel as bytes: read from manager.db at the first scan of a session and kept
+// here afterwards (both only under g_rescan_mu).
+static bd2_known_t *g_known; static int g_known_n; static bool g_known_read;
+static int cmp_known(const void *a, const void *b) { return strcmp(((const bd2_known_t *)a)->rel, ((const bd2_known_t *)b)->rel); }
+static bool same_mod(const bd2_known_t *a, const bd2_known_t *b) { return a->sig == b->sig && !strcmp(a->name, b->name); }
+
+// A folder that is gone while a new one holds the same mod (the target name and the change signature: the names, sizes
+// and modification times of its files, which a move or a rename leaves alone) is that folder, moved. Its switch moves
+// with it, so sorting mods into folders by hand turns nothing back on. Identical folders that moved together are paired
+// in path order (their content is the same, so which is which changes nothing); when as many did not arrive as left,
+// nothing is carried for them. `c`: this scan's folders with their signatures. `dis`: the switched-off set, updated in
+// place and saved when a switch moved. Without the table (a read-only database) a moved folder is a new one.
+static void carry_moved(const candvec *c, strvec *dis) {
+    if (!g_known_read) { g_known_read = true; int n = bd2_db_known(&g_known); g_known_n = n > 0 ? n : 0; }
+    bd2_known_t *cur = calloc((size_t)c->n + 1, sizeof *cur);
+    int *gone = malloc(((size_t)g_known_n + 1) * sizeof *gone), *fresh = malloc(((size_t)c->n + 1) * sizeof *fresh);
+    bool *used = calloc((size_t)g_known_n + 1, 1);
+    if (!cur || !gone || !fresh || !used) { free(cur); free(gone); free(fresh); free(used); return; }
+    for (int i = 0; i < c->n; i++) { cur[i].rel = c->v[i].rel; cur[i].name = c->v[i].name; cur[i].sig = c->v[i].sig; }
+    if (c->n > 1) qsort(cur, (size_t)c->n, sizeof *cur, cmp_known);
+    // gone: listed last time, no such folder now. fresh: a folder that was not listed last time.
+    int ng = 0, nf = 0; bool differ = false;
+    for (int i = 0, j = 0; i < g_known_n || j < c->n; ) {
+        int d = i >= g_known_n ? 1 : j >= c->n ? -1 : strcmp(g_known[i].rel, cur[j].rel);
+        if (d < 0) gone[ng++] = i++;
+        else if (d > 0) fresh[nf++] = j++;
+        else { if (!same_mod(&g_known[i], &cur[j])) differ = true; i++; j++; }
+    }
+    int moved = 0; strvec from = {0}, to = {0}, who = {0};   // the switches that move: from[i] -> to[i], of target who[i]
+    for (int a = 0; a < ng && nf; a++) {
+        if (used[a]) continue;
+        const bd2_known_t *k = &g_known[gone[a]];
+        int left = 0, arrived = 0, f = 0;
+        for (int b = a; b < ng; b++) if (!used[b] && same_mod(k, &g_known[gone[b]])) left++;
+        for (int x = 0; x < nf; x++) if (same_mod(k, &cur[fresh[x]])) arrived++;
+        for (int b = a; b < ng; b++) {
+            if (used[b] || !same_mod(k, &g_known[gone[b]])) continue;
+            used[b] = true;
+            if (left != arrived) continue;
+            while (!same_mod(k, &cur[fresh[f]])) f++;
+            const char *was = g_known[gone[b]].rel, *now = cur[fresh[f++]].rel;
+            moved++;
+            if (sv_find(dis, was) >= 0) { sv_push(&from, was); sv_push(&to, now); sv_push(&who, k->name); }
+        }
+    }
+    if (from.n && from.n == to.n && from.n == who.n) {
+        pthread_mutex_lock(&g_manager_mu);
+        strvec saved = {0}; manager_read(&saved);
+        for (int i = 0; i < from.n; i++) {
+            int idx; while ((idx = sv_find(&saved, from.v[i])) >= 0) sv_remove_at(&saved, idx);
+            if (sv_find(&saved, to.v[i]) < 0) sv_push(&saved, to.v[i]);
+        }
+        bool ok = manager_write(&saved);
+        sv_free(&saved);
+        pthread_mutex_unlock(&g_manager_mu);
+        for (int i = 0; i < from.n; i++) {
+            int idx; while ((idx = sv_find(dis, from.v[i])) >= 0) sv_remove_at(dis, idx);
+            if (sv_find(dis, to.v[i]) < 0) sv_push(dis, to.v[i]);
+            if (i < 20) LOG(MODS, "%s '%s': moved from '%s'; stays off", who.v[i], to.v[i], from.v[i]);
+        }
+        if (!ok) LOGE(MODS, "scan: %d moved folder(s) stay off for this session only (manager.db was not written: %s)", from.n, bd2_db_error());
+    }
+    if (moved) LOG(MODS, "scan: %d folder(s) moved; each keeps its switch (%d off)", moved, from.n);
+    sv_free(&from); sv_free(&to); sv_free(&who);
+    if (differ || ng || nf) {   // what this scan listed is the next scan's "last time"
+        bd2_known_t *next = calloc((size_t)c->n + 1, sizeof *next); int nn = 0;
+        for (int i = 0; next && i < c->n; i++) {
+            next[nn].rel = strdup(cur[i].rel); next[nn].name = strdup(cur[i].name); next[nn].sig = cur[i].sig;
+            if (!next[nn].rel || !next[nn].name) { free(next[nn].rel); free(next[nn].name); break; }
+            nn++;
+        }
+        if (next && nn == c->n) { bd2_db_known_free(g_known, g_known_n); g_known = next; g_known_n = nn; bd2_db_replace_known(g_known, g_known_n); }
+        else if (next) bd2_db_known_free(next, nn);   // out of memory: the old list stays
+    }
+    free(cur); free(gone); free(fresh); free(used);
 }
 
 // ---------------------------------------------------------------- the registry ----
@@ -220,11 +329,14 @@ int bd2ml_rescan(void) {
     pthread_mutex_unlock(&g_manager_mu);
 
     candvec c = {0};
-    scan_dir(mods, mods, 0, &c);
+    dirid *trail = calloc(SCAN_MAX_DEPTH + 2, sizeof *trail);
+    if (trail) scan_dir(mods, mods, 0, trail, &c);
+    free(trail);
     for (int i = 0; i < c.n; i++) {
         c.v[i].sig = folder_sig(c.v[i].folder); parse_modfile_meta(&c.v[i]);
         c.v[i].skel_version = c.v[i].spine ? bd2_mod_skel_version(c.v[i].folder) : 0;   // reads the head of one file per mod
     }
+    carry_moved(&c, &dis);
 
     objsvec rel = {0};
     bd2_lock();

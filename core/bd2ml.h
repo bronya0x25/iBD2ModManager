@@ -14,8 +14,9 @@ extern "C" {
 
 // ---- paths (all inside the game's sandbox container; created on first use) -------------------------------
 // <HOME>/Documents                        base folder (0.5.1: the app's Documents folder itself, no sub-folder)
-//   mods/<Any Name>/<name>.modfile ...     the one mods folder (BrownDustX-compatible layout, depth <= 5): every mod
-//                                          in it is on unless switched off in manager.db
+//   mods/<Any Name>/<name>.modfile ...     the one mods folder (BrownDustX-compatible layout; since 0.9.0 a mod may
+//                                          lie any number of folders deep): every mod in it is on unless switched
+//                                          off in manager.db
 //   manager.db                             the manager's state (SQLite): switched-off mods, preferences
 //   bd2modloader.log                       log
 //   disabled                               marker file: loader does nothing when present
@@ -42,7 +43,8 @@ void bd2ml_get_status(bd2ml_status_t *out);   // [any thread]
 typedef struct {
     char name[128];        // target name = lower-cased modfile stem, e.g. "char000101", "cutscene_char000101"
     char folder[1024];     // absolute folder
-    char rel[512];         // path relative to mods/ (the key used in manager.db)
+    char rel[512];         // path relative to mods/ (the key used in manager.db); the scan leaves out a folder
+                           // whose path does not fit
     bool enabled;          // not listed in manager.db's "disabled"
     bool loaded;           // Unity objects exist. They are also kept (cached) while an entry is only disabled or
                            // shadowed, so check enabled && !conflict for "in use"; bd2ml_release_unused drops them

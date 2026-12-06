@@ -1,7 +1,9 @@
 // state.c — the manager's own state in SQLite: <base>/manager.db (since 0.5.1).
-// Tables: disabled_mods(rel) — mods switched off (relative to mods/); settings(key, value) — manager preferences and the
-// core's settings; meta(key, value) — housekeeping; characters + character_dating (0.6.14) — the Characters tab's data
-// built from the running game (bd2_db_characters_replace / _load; meta characters_source names the game it came from).
+// Tables: disabled_mods(rel) — mods switched off (relative to mods/); known_mods(rel, name, sig) (0.9.0) — the mods the
+// last scan listed, so the next one can tell a moved folder from a new one (registry.c); settings(key, value) — manager
+// preferences and the core's settings; meta(key, value) — housekeeping; characters + character_dating (0.6.14) — the
+// Characters tab's data built from the running game (bd2_db_characters_replace / _load; meta characters_source names
+// the game it came from).
 // Users are not meant to edit the file; the manager owns it. One connection, serialised by a mutex, opened lazily.
 #include "internal.h"
 #include <sqlite3.h>
@@ -30,6 +32,7 @@ static void db_failed(const char *what, const char *detail) {   // g_db_mu held
 }
 static bool g_ch_skin;   // the characters table has its skin_of and skin_type columns
 static bool g_ch_art;    // and its art_of column (API 23)
+static bool g_known;     // the known_mods table exists (0.9.0)
 static bool db_has_column(const char *table, const char *col) {
     char sql[160]; snprintf(sql, sizeof sql, "SELECT %s FROM %s LIMIT 0", col, table);
     sqlite3_stmt *st = NULL; bool ok = sqlite3_prepare_v2(g_db, sql, -1, &st, NULL) == SQLITE_OK; sqlite3_finalize(st);
@@ -75,6 +78,9 @@ static bool db_open_locked(void) {   // g_db_mu held
     bool skin_type = db_has_column("characters", "skin_type") || (db_exec("ALTER TABLE characters ADD COLUMN skin_type INTEGER") && db_has_column("characters", "skin_type"));
     g_ch_skin = skin_of && skin_type;
     g_ch_art = db_has_column("characters", "art_of") || (db_exec("ALTER TABLE characters ADD COLUMN art_of TEXT") && db_has_column("characters", "art_of"));   // API 23, the same way
+    // known_mods (0.9.0) is made the same way: a database that cannot take it (read-only) stays usable, and a moved
+    // folder is then a new one, as before.
+    g_known = db_has_column("known_mods", "rel") || (!g_db_readonly && db_exec("CREATE TABLE IF NOT EXISTS known_mods(rel TEXT PRIMARY KEY, name TEXT NOT NULL, sig INTEGER NOT NULL) WITHOUT ROWID") && db_has_column("known_mods", "rel"));
     return true;
 }
 bool bd2_db_available(void) { pthread_mutex_lock(&g_db_mu); bool ok = db_open_locked(); pthread_mutex_unlock(&g_db_mu); return ok; }
@@ -109,6 +115,48 @@ bool bd2_db_replace_disabled(const char *const *rels, int n) {
             sqlite3_bind_text(st, 1, rels[i], -1, SQLITE_TRANSIENT);
             ok = sqlite3_step(st) == SQLITE_DONE;
             if (!ok) db_failed("write of the switched-off mods", NULL);
+            sqlite3_reset(st);
+        }
+    } else ok = false;
+    sqlite3_finalize(st);
+    ok = ok ? db_exec("COMMIT") : (db_exec("ROLLBACK"), false);
+    pthread_mutex_unlock(&g_db_mu);
+    return ok;
+}
+// The mods the last scan listed. Sorted by rel as bytes (BINARY is the column's collation), which is the order
+// registry.c merges them in.
+int bd2_db_known(bd2_known_t **out) {
+    *out = NULL;
+    pthread_mutex_lock(&g_db_mu);
+    if (!db_open_locked() || !g_known) { pthread_mutex_unlock(&g_db_mu); return -1; }
+    sqlite3_stmt *st = NULL; int n = 0, cap = 0; bd2_known_t *v = NULL;
+    if (sqlite3_prepare_v2(g_db, "SELECT rel, name, sig FROM known_mods ORDER BY rel", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const unsigned char *rel = sqlite3_column_text(st, 0), *name = sqlite3_column_text(st, 1); if (!rel || !*rel || !name) continue;
+            if (n == cap) { int nc = cap ? cap * 2 : 64; bd2_known_t *nv = realloc(v, (size_t)nc * sizeof *nv); if (!nv) break; v = nv; cap = nc; }
+            v[n].rel = strdup((const char *)rel); v[n].name = strdup((const char *)name); v[n].sig = (uint64_t)sqlite3_column_int64(st, 2);
+            if (!v[n].rel || !v[n].name) { free(v[n].rel); free(v[n].name); break; }
+            n++;
+        }
+    }
+    sqlite3_finalize(st);
+    pthread_mutex_unlock(&g_db_mu);
+    *out = v;
+    return n;
+}
+void bd2_db_known_free(bd2_known_t *v, int n) { for (int i = 0; i < n; i++) { free(v[i].rel); free(v[i].name); } free(v); }
+bool bd2_db_replace_known(const bd2_known_t *rows, int n) {
+    pthread_mutex_lock(&g_db_mu);
+    if (!db_open_locked() || !g_known || g_db_readonly) { pthread_mutex_unlock(&g_db_mu); return false; }   // read-only: said once when it was opened
+    bool ok = db_exec("BEGIN IMMEDIATE") && db_exec("DELETE FROM known_mods");
+    sqlite3_stmt *st = NULL;
+    if (ok && sqlite3_prepare_v2(g_db, "INSERT OR REPLACE INTO known_mods(rel,name,sig) VALUES(?1,?2,?3)", -1, &st, NULL) == SQLITE_OK) {
+        for (int i = 0; ok && i < n; i++) {
+            if (!rows[i].rel || !*rows[i].rel) continue;
+            sqlite3_bind_text(st, 1, rows[i].rel, -1, SQLITE_TRANSIENT); sqlite3_bind_text(st, 2, rows[i].name ? rows[i].name : "", -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(st, 3, (sqlite3_int64)rows[i].sig);
+            ok = sqlite3_step(st) == SQLITE_DONE;
+            if (!ok) db_failed("write of the known mods", NULL);
             sqlite3_reset(st);
         }
     } else ok = false;

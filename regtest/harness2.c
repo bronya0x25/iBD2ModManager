@@ -11,8 +11,8 @@ static int fails;
 static void mk(const char *p) { char cmd[2048]; snprintf(cmd, sizeof cmd, "mkdir -p '%s'", p); system(cmd); }
 static void touch(const char *p, const char *txt) { FILE *f = fopen(p, "w"); fputs(txt, f); fclose(f); }
 static bd2ml_mod_t find(const char *rel, int *found) {
-    bd2ml_mod_t buf[64]; int n = bd2ml_list_mods(buf, 64); bd2ml_mod_t z; memset(&z, 0, sizeof z); *found = 0;
-    for (int i = 0; i < n && i < 64; i++) if (!strcmp(buf[i].rel, rel)) { *found = 1; return buf[i]; }
+    static bd2ml_mod_t buf[128]; int n = bd2ml_list_mods(buf, 128); bd2ml_mod_t z; memset(&z, 0, sizeof z); *found = 0;
+    for (int i = 0; i < n && i < 128; i++) if (!strcmp(buf[i].rel, rel)) { *found = 1; return buf[i]; }
     return z;
 }
 static void fake_load(const char *name, uint32_t h) {
@@ -22,7 +22,38 @@ static void fake_load(const char *name, uint32_t h) {
     if (!bd2_reg_finish_load(a.id, true, &o, NULL)) { printf("finish_load failed %s\n", name); fails++; }
 }
 static char *slurp_manager(char *buf, size_t cap) { buf[0] = 0; char **v = NULL; int n = bd2_db_disabled(&v); size_t L = 0; for (int i = 0; i < n && L + 2 < cap; i++) L += (size_t)snprintf(buf + L, cap - L, "|%s", v[i]); bd2_db_free_list(v, n); return buf; }
-int main(void) {
+// `op` on mods/<a> (and mods/<b2>, when given, whose parent folder is made first): "mv", "cp -Rp", "rm -rf"
+static void sh(const char *op, const char *base, const char *a, const char *b2) {
+    char cmd[4096];
+    if (b2) snprintf(cmd, sizeof cmd, "mkdir -p \"$(dirname '%s/mods/%s')\" && %s '%s/mods/%s' '%s/mods/%s'", base, b2, op, base, a, base, b2);
+    else snprintf(cmd, sizeof cmd, "%s '%s/mods/%s'", op, base, a);
+    if (system(cmd) != 0) { fails++; printf("FAIL shell: %s\n", cmd); }
+}
+static void mkmod(const char *base, const char *rel) {   // mods/<rel>/<last component>.modfile
+    char b[2400], f[2800]; snprintf(b, sizeof b, "%s/mods/%s", base, rel); mk(b);
+    snprintf(f, sizeof f, "%s/%s.modfile", b, strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel); touch(f, "{}");
+}
+static int count_named(const char *name) {
+    static bd2ml_mod_t buf[128]; int n = bd2ml_list_mods(buf, 128), k = 0;
+    for (int i = 0; i < n && i < 128; i++) if (!strcmp(buf[i].name, name)) k++;
+    return k;
+}
+// The second run on the first run's HOME: folders moved while the game was closed keep their switch (known_mods).
+static int phase_moved(void) {
+    const char *base = bd2ml_base_dir(); int found; bd2ml_mod_t m; char mj[4096];
+    sh("mv", base, "X", "Y/Z/X");                 // an off mod and an on mod move
+    sh("rm -rf", base, "W/b", NULL);                                          // the off twin of an on mod is deleted
+    bd2ml_rescan();
+    m = find("Y/Z/X/char000930", &found); CHECK(found && !m.enabled, "moved while closed: the off mod stays off");
+    m = find("Y/Z/X/char000931", &found); CHECK(found && m.enabled, "moved while closed: the on mod stays on");
+    slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "|Y/Z/X/char000930") && !strstr(mj, "|X/char000930"), "moved while closed: the switch is saved under the new path: %s", mj);
+    m = find("W/a/char000940", &found); CHECK(found && m.enabled, "the off twin deleted while closed: the on twin stays on");
+    m = find("Deep/a/b/c/d/e/f/g/char000900", &found); CHECK(found && !m.enabled, "an unmoved off mod is still off");
+    printf("%s (%d failure(s))\n", fails ? "FAILED" : "ALL OK", fails);
+    return fails != 0;
+}
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "moved")) return phase_moved();
     char b[1200]; const char *base = bd2ml_base_dir();
     const char *mods[] = { "A/char000101", "B/illust_special12", "C/illust_special12", "P/x1", "P/x2", "P/sub/x3", "Zed/npc0001" };
     for (int i = 0; i < 7; i++) {
@@ -36,7 +67,7 @@ int main(void) {
     CHECK(bd2ml_list_mods(NULL, 0) == 7, "listed=%d", bd2ml_list_mods(NULL, 0));
     m = find("B/illust_special12", &found); CHECK(found && m.enabled && !m.conflict, "B wins (sort order)");
     m = find("C/illust_special12", &found); CHECK(found && !m.enabled && m.conflict, "C switched off (one mod per target)");
-    char mj[2048]; slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "C/illust_special12") != NULL, "C saved as switched off: %s", mj);
+    char mj[4096]; slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "C/illust_special12") != NULL, "C saved as switched off: %s", mj);
     m = find("P/sub/x3", &found); CHECK(found && m.enabled, "nested pack mod found (rel=%s)", m.rel);
     // 1) disable the winner -> loser takes over; disabled entry keeps its cached objects
     fake_load("illust_special12", 100);
@@ -120,6 +151,54 @@ int main(void) {
         stub_game_spine = 401; m = find("K/old/char000777", &found); CHECK(found && !m.compat, "a Spine 4.1 skeleton on a Spine 4.1 game is not compat");
         stub_game_spine = 0;
     }
+    // 0.9.0: a mod may lie any number of folders deep
+    mkmod(base, "Deep/a/b/c/d/e/f/g/char000900");
+    bd2ml_rescan();
+    m = find("Deep/a/b/c/d/e/f/g/char000900", &found); CHECK(found && m.enabled, "a mod eight folders deep is listed");
+    // a link back into the folders above it ends the walk there: the mod below is listed once
+    mkmod(base, "Loop/in/char000901");
+    sh("ln -s ..", base, "Loop/in/back", NULL);
+    bd2ml_rescan(); CHECK(count_named("char000901") == 1, "a link loop: the mod is listed once (%d)", count_named("char000901"));
+    // a path that does not fit the registry's field is left out whole, a shorter one beside it is taken
+    {
+        char seg[201]; memset(seg, 'n', 200); seg[200] = 0; char rel[900];
+        snprintf(rel, sizeof rel, "L/%s/%s/char000902", seg, seg); mkmod(base, rel);            // 414 bytes
+        snprintf(rel, sizeof rel, "L/%s/%s/%s/char000903", seg, seg, seg); mkmod(base, rel);    // 615 bytes
+        bd2ml_rescan();
+        CHECK(count_named("char000902") == 1, "a 414-byte path is listed");
+        CHECK(count_named("char000903") == 0, "a 615-byte path is left out");
+    }
+    // a moved folder keeps its switch: off stays off (saved under the new path), on stays on
+    mkmod(base, "M/char000910"); mkmod(base, "M/char000911"); bd2ml_rescan();
+    CHECK(bd2ml_set_enabled("M/char000910", false), "switch M/char000910 off");
+    sh("mv", base, "M", "Sorted/By Creator/M");
+    bd2ml_rescan();
+    m = find("Sorted/By Creator/M/char000910", &found); CHECK(found && !m.enabled, "moved: the off mod stays off");
+    m = find("Sorted/By Creator/M/char000911", &found); CHECK(found && m.enabled, "moved: the on mod stays on");
+    slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "|Sorted/By Creator/M/char000910") && !strstr(mj, "|M/char000910"), "moved: the switch is saved under the new path: %s", mj);
+    // moved and changed at once: a new mod (on)
+    mkmod(base, "M2/char000912"); bd2ml_rescan(); CHECK(bd2ml_set_enabled("M2/char000912", false), "switch M2/char000912 off");
+    sh("mv", base, "M2", "M3"); snprintf(b, sizeof b, "%s/mods/M3/char000912/extra.png", base); touch(b, "x");
+    bd2ml_rescan(); m = find("M3/char000912", &found); CHECK(found && m.enabled, "moved and changed: a new mod, on");
+    // identical folders (same names, sizes and times): deleting the off one must not switch the on one off
+    mkmod(base, "T/a/char000920"); sh("cp -Rp", base, "T/a", "T/b");
+    bd2ml_rescan();
+    m = find("T/a/char000920", &found); CHECK(found && m.enabled, "twins: a is in use");
+    m = find("T/b/char000920", &found); CHECK(found && !m.enabled, "twins: b is switched off");
+    sh("rm -rf", base, "T/b", NULL); bd2ml_rescan();
+    m = find("T/a/char000920", &found); CHECK(found && m.enabled, "twins: b deleted, a stays on");
+    // ... and when both are off and move together, both stay off
+    sh("cp -Rp", base, "T/a", "T/b"); bd2ml_rescan();
+    CHECK(bd2ml_set_enabled("T/a/char000920", false), "twins: a off too");
+    sh("mv", base, "T", "U"); bd2ml_rescan();
+    m = find("U/a/char000920", &found); CHECK(found && !m.enabled, "twins moved: a stays off");
+    m = find("U/b/char000920", &found); CHECK(found && !m.enabled, "twins moved: b stays off");
+    // left for the second run (phase_moved): an off and an on mod in X, twins in W (a on, b off), an off mod deep down
+    mkmod(base, "X/char000930"); mkmod(base, "X/char000931"); mkmod(base, "W/a/char000940"); sh("cp -Rp", base, "W/a", "W/b");
+    bd2ml_rescan();
+    CHECK(bd2ml_set_enabled("X/char000930", false), "switch X/char000930 off");
+    CHECK(bd2ml_set_enabled("Deep/a/b/c/d/e/f/g/char000900", false), "switch the deep mod off");
+    m = find("W/b/char000940", &found); CHECK(found && !m.enabled, "W/b is off");
     printf("%s (%d failure(s))\n", fails ? "FAILED" : "ALL OK", fails);
     return fails != 0;
 }

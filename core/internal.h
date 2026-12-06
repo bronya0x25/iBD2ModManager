@@ -106,6 +106,11 @@ BD2_HIDDEN bool bd2_db_available(void);
 BD2_HIDDEN int  bd2_db_disabled(char ***out);                    // malloc'd list of switched-off rels; -1 when the DB is unusable
 BD2_HIDDEN void bd2_db_free_list(char **v, int n);
 BD2_HIDDEN bool bd2_db_replace_disabled(const char *const *rels, int n);   // one transaction
+// The mods the last scan listed (0.9.0, table known_mods): the next scan tells a moved folder from a new one by them.
+typedef struct { char *rel, *name; uint64_t sig; } bd2_known_t;
+BD2_HIDDEN int  bd2_db_known(bd2_known_t **out);                 // malloc'd rows, sorted by rel (bytes); -1 when the DB is unusable
+BD2_HIDDEN void bd2_db_known_free(bd2_known_t *v, int n);
+BD2_HIDDEN bool bd2_db_replace_known(const bd2_known_t *rows, int n);      // one transaction; false (and no log) on a read-only DB
 BD2_HIDDEN bool bd2_db_get(const char *key, char *out, size_t cap);        // settings; false when absent
 BD2_HIDDEN bool bd2_db_set(const char *key, const char *value);            // NULL deletes
 BD2_HIDDEN bool bd2_db_set_many(const char *const *keys, const char *const *values, int n);
@@ -116,6 +121,11 @@ BD2_HIDDEN bd2ml_characters_t *bd2_db_characters_load(void);   // one malloc blo
 BD2_HIDDEN void bd2_db_health(char *out, size_t cap);    // Status: ok / read-only / unusable, the last failed write
 BD2_HIDDEN const char *bd2_db_error(void);              // the last failure ("what: message (code)"), for log lines
 // ---------------------------------------------------------------- registry.c ----
+// A mod's path below mods/ (bd2ml_mod_t.rel, the key in manager.db) in bytes at most. The scan leaves out a folder
+// whose path is longer: a cut path would name another folder.
+#define BD2_REL_MAX 511
+#define BD2_REL_MAX_TEXT "511"
+_Static_assert(sizeof(((bd2ml_mod_t *)0)->rel) == BD2_REL_MAX + 1, "BD2_REL_MAX is the size of bd2ml_mod_t.rel");
 // Unity objects built for one mod. `skel` (skeleton TextAsset) and `atlas` (SpineAtlasAsset) are what goes onto a
 // SkeletonDataAsset; `h` holds a strong gchandle for EVERY object of the set (those two plus the atlas TextAsset and
 // each page's Texture2D + Material), because the registry is malloc'd memory the GC does not scan. While a set is live

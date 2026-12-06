@@ -12,6 +12,7 @@ clang -O1 -Wall -I"$CORE" "$HERE/state_test.c" "$CORE/state.c" "$CORE/modfile.c"
 clang -O1 -Wall -I"$CORE" "$HERE/log_test.c" "$CORE/registry.c" "$CORE/state.c" "$CORE/modfile.c" "$CORE/api.c" -framework Foundation -lsqlite3 -lz -o "$OUT/log_test"
 rm -rf "$OUT/home1" "$OUT/home2" "$OUT/home3"
 HOME="$OUT/home1" "$OUT/harness2"
+HOME="$OUT/home1" "$OUT/harness2" moved   # the same HOME again, as the next launch: folders moved meanwhile keep their switch
 HOME="$OUT/home2" "$OUT/state_test"
 HOME="$OUT/home3" "$OUT/log_test"
 # the baked-page cache's memo and sweep (core/texcache.c: deleted mods' pages go, shared and switched-off ones stay)

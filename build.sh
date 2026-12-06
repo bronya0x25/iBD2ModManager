@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build libbd2modloader.dylib (C core + Swift UI, one file) for PlayCover (Mac Catalyst) and/or iOS.
 #
-#   ./build.sh [macabi|ios|sim|all] [--dev] [--core-only] [--clean]  (-h / --help prints this header)
+#   ./build.sh [macabi|ios|sim|all] [install] [--dev] [--core-only] [--clean]  (-h / --help prints this header)
 #
 #   macabi  (default) -> out/macabi/libbd2modloader.dylib   install_name = PlayCover loader path (tools/bd2inject.py),
 #                                                            ~/Library/Containers/io.playcover.PlayCover/BD2ModLoader/
@@ -9,6 +9,8 @@
 #   sim               -> out/sim/libbd2modloader.dylib      the iOS simulator, for tools/sim_preview.sh only (never a
 #                                                            release; the game itself does not run in a simulator)
 #   all               -> macabi and ios
+#   install           build, then put each target that was built where the game loads it (see "Install" below).
+#                     Without a target it means `all install`
 #   --dev             a development build, for trying a change quickly (see "Development builds" below)
 #   --core-only       ignore ui/ even if it has sources (C core only)
 #   --clean           remove out/<target> first
@@ -50,8 +52,21 @@
 # header and under Settings > Status (-DBD2ML_DEV_BUILD=1). A release is never built this way: tools/release.sh does
 # not pass --dev and refuses a dylib that says so.
 #
+# Install (`install`): every target is built first, and nothing is installed when a build failed. Then, in the order
+# asked:
+#   macabi  tools/bd2inject.py install puts the loader into the PlayCover copy of the game. Refused while the game is
+#           running, before anything is built: a new loader only loads at the next launch.
+#   ios     putting the loader on a device is a signing job of one's own, so this runs a local script when there is one
+#           (BD2ML_DEVICE_INSTALL, default private/tools/device_install.sh, not in this repository), with the path of
+#           the built dylib as its argument. Without one it names the usual way: patch the game's IPA with
+#           web/bd2ipa.mjs, then sign and install it with AltStore or TrollStore.
+#   sim     has nothing to install (tools/sim_preview.sh runs the simulator build).
+# One install that fails does not stop the next one, and the script ends with an error naming what failed. The game
+# is never started. With --dev the development build is what gets installed.
+#
 # Environment variables: BD2ML_IOS_MIN (default 15.0), BD2ML_CFLAGS, BD2ML_SWIFTFLAGS, BD2ML_LDFLAGS (word-split),
-#                        BD2ML_MACABI_INSTALL_NAME, BD2ML_NO_EMBED=1 (skip resource embedding), BD2ML_JOBS.
+#                        BD2ML_MACABI_INSTALL_NAME, BD2ML_NO_EMBED=1 (skip resource embedding), BD2ML_JOBS,
+#                        BD2ML_DEVICE_INSTALL (the script `ios install` runs).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -69,21 +84,40 @@ TARGETS=()
 CORE_ONLY=0
 CLEAN=0
 DEV=0
+INSTALL=0
 for a in "$@"; do
   case "$a" in
     macabi|ios|sim) TARGETS+=("$a") ;;
     all) TARGETS+=(macabi ios) ;;
+    install) INSTALL=1 ;;
     --dev) DEV=1 ;;
     --core-only) CORE_ONLY=1 ;;
     --clean) CLEAN=1 ;;
     -h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;;
-    *) echo "build.sh: unknown argument '$a' (expected macabi|ios|sim|all|--dev|--core-only|--clean; --help for more)" >&2; exit 2 ;;
+    *) echo "build.sh: unknown argument '$a' (expected macabi|ios|sim|all|install|--dev|--core-only|--clean; --help for more)" >&2; exit 2 ;;
   esac
 done
-[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(macabi)
+if [ ${#TARGETS[@]} -eq 0 ]; then
+  if [ "$INSTALL" = 1 ]; then TARGETS=(macabi ios); else TARGETS=(macabi); fi
+fi
 
 die() { echo "build.sh: error: $*" >&2; exit 1; }
 note() { echo "==> $*"; }
+
+# ---- install: what can be refused is refused before the build ---------------------------------------------------------
+DEVICE_INSTALL="${BD2ML_DEVICE_INSTALL:-$ROOT/private/tools/device_install.sh}"
+game_running() { pgrep -x BrownDustII >/dev/null 2>&1; }
+if [ "$INSTALL" = 1 ]; then
+  for t in "${TARGETS[@]}"; do
+    case "$t" in
+      sim) die "sim has nothing to install (tools/sim_preview.sh runs the simulator build)" ;;
+      macabi) if game_running; then die "the game is running: quit it, then install (a new loader only loads at the next launch)"; fi ;;
+      ios) if [ ! -x "$DEVICE_INSTALL" ] && [ ${#TARGETS[@]} -eq 1 ]; then
+             die "no device install script (${DEVICE_INSTALL#$ROOT/}): build with ./build.sh ios, patch the game's IPA with web/bd2ipa.mjs, then sign and install it with AltStore or TrollStore"
+           fi ;;
+    esac
+  done
+fi
 
 command -v xcrun >/dev/null || die "xcrun not found (install the Xcode command line tools)"
 MACSDK="$(xcrun --sdk macosx --show-sdk-path)"
@@ -386,4 +420,28 @@ else
     cat "${TLOGS[$n]}"
   done
   [ ${#TFAIL[@]} -eq 0 ] || die "failed: ${TFAIL[*]}"
+fi
+
+# ---- install ---------------------------------------------------------------------------------------------------------
+if [ "$INSTALL" = 1 ]; then
+  IFAIL=(); IDONE=""
+  for t in "${TARGETS[@]}"; do
+    case " $IDONE " in *" $t "*) continue ;; esac   # `all macabi install` names a target twice: once is enough
+    IDONE="$IDONE $t"
+    case "$t" in
+      macabi)
+        note "[macabi] install into PlayCover (tools/bd2inject.py install)"
+        if game_running; then echo "build.sh: the game was started meanwhile: not installed" >&2; IFAIL+=(macabi)
+        elif ! python3 "$ROOT/tools/bd2inject.py" install --dylib "$OUT_ROOT/macabi/$NAME"; then IFAIL+=(macabi); fi ;;
+      ios)
+        if [ -x "$DEVICE_INSTALL" ]; then
+          note "[ios] install on devices (${DEVICE_INSTALL#$ROOT/})"
+          "$DEVICE_INSTALL" "$OUT_ROOT/ios/$NAME" || IFAIL+=(ios)
+        else
+          note "[ios] built, not installed: there is no device install script (${DEVICE_INSTALL#$ROOT/}). Patch the game's IPA with web/bd2ipa.mjs, then sign and install it with AltStore or TrollStore"
+        fi ;;
+    esac
+    echo
+  done
+  [ ${#IFAIL[@]} -eq 0 ] || die "not installed: ${IFAIL[*]}"
 fi

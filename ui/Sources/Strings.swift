@@ -193,7 +193,7 @@ enum L: CaseIterable {
         rarUnsupported, rarTooLarge, toastModImported, toastModsImported, toastImportFailedNamed,
         dupSkipped, dupAllSkipped, nowInUseReplaced
     // MARK: Duplicates and import history (Import page)
-    case secDuplicates, skipDuplicates, checkDuplicates, checkingDuplicates,
+    case skipDuplicates, activateImported, checkDuplicates, checkingDuplicates,
         checkingDuplicatesProgress, noDuplicates, duplicateSetHeader, duplicateRowDetail, duplicateDeleteMessage,
         duplicatesFooter, importHistory, importHistoryRowAX, today, yesterday, sourcePicker, sourceShare, sourceSweep,
         noImportsTitle, noImportsMessage, duplicateMods, duplicateSetCount, duplicatesEmptyFooter, importProgress, sumImported,
@@ -605,7 +605,7 @@ extension L {
         case .dupAllSkipped: return ["Already installed: skipped {0} duplicate of {1}|Already installed: skipped {0} duplicates of {1}", "이미 설치됨: {1}의 중복 {0}개 건너뜀", "インストール済み：{1} の重複 {0} 件をスキップ", "已安装：跳过了 {0} 个与 {1} 重复的模组", "已安裝：略過了 {0} 個與 {1} 重複的模組"]
         case .nowInUseReplaced: return ["now in use for {0}, replaced {1}", "이제 {0}에 사용 중, {1} 대체됨", "{0} で使用中、{1} から切り替え", "现已用于 {0}，替换了 {1}", "現已用於 {0}，取代了 {1}"]
         // MARK: Duplicates and import history (Import page)
-        case .secDuplicates: return ["Duplicates", "중복", "重複", "重复项", "重複項目"]
+        case .activateImported: return ["Activate Imported Mods", "가져온 모드 켜기", "読み込んだMODをオンにする", "开启导入的模组", "開啟匯入的模組"]
         case .skipDuplicates: return ["Skip Importing Duplicate Mods", "중복 모드 가져오지 않기", "重複するMODを読み込まない", "不导入重复的模组", "不匯入重複的模組"]
         case .checkDuplicates: return ["Check for Duplicates", "중복 확인", "重複をチェック", "检查重复项", "檢查重複項目"]
         case .checkingDuplicates: return ["Checking…", "확인 중…", "チェック中…", "正在检查…", "正在檢查…"]

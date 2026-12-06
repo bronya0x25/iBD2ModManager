@@ -130,6 +130,13 @@ char *bd2ml_status_detail(void);         // [any thread] malloc'd multi-line dia
 // if manager.db could not be written (nothing changed). bd2ml_set_enabled(rel, on) == (bd2ml_set_enabled_many(&rel, 1, on) >= 0)
 // for a known rel. `rels` must be the core's own byte strings (bd2ml_mod_t.rel): APFS stores names decomposed (NFD).
 int bd2ml_set_enabled_many(const char *const *rels, int n, bool enabled);
+// API 25: folders that were just put into mods/ (an import) come in switched off. `rels` are their paths below mods/;
+// they need not be registered yet, and may be spelled with another Unicode normalization than the file system has.
+// They are written to the switched-off list before the scan sees them, so none is in use even for a moment (a new
+// folder is otherwise on, and the first enabled folder in path order wins its target). One manager.db write and one
+// rescan. Returns how many were added to the list, -1 if manager.db could not be written (they then come in as any
+// new folder). Main thread.
+int bd2ml_add_off(const char *const *rels, int n);
 // Releases Unity objects the loader no longer needs: sets of mods that were reloaded, removed, disabled or shadowed.
 // They are kept until now because on-screen art may still draw them. Restores orphaned assets first, then frees the
 // handles and requests Resources.UnloadUnusedAssets() once (which keeps whatever is still referenced). Main thread

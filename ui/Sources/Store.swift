@@ -238,6 +238,18 @@ enum Core {
         return Int(ptrs.withUnsafeBufferPointer { bd2ml_set_enabled_many($0.baseAddress, Int32($0.count), on) })
     }
 
+    /// Folders that were just put into mods/ come in switched off (API 25): they are written to the switched-off list
+    /// before the scan sees them, so none is in use even for a moment. `rels` may be names built in Swift (the core
+    /// finds the stored name itself) and need not be registered yet. One rescan. Returns how many were added, -1 when
+    /// manager.db could not be written.
+    @MainActor @discardableResult static func addOff(rels: [String]) -> Int {
+        guard !rels.isEmpty else { return 0 }
+        let cs = rels.map { strdup($0) }
+        defer { cs.forEach { free($0) } }
+        let ptrs: [UnsafePointer<CChar>?] = cs.map { $0.map { UnsafePointer($0) } }
+        return Int(ptrs.withUnsafeBufferPointer { bd2ml_add_off($0.baseAddress, Int32($0.count)) })
+    }
+
     /// Frees Unity objects of mods that were reloaded, removed, disabled or shadowed (UnloadUnusedAssets).
     @MainActor @discardableResult static func releaseUnused() -> Int { Int(bd2ml_release_unused()) }
 
@@ -1281,18 +1293,23 @@ final class ModStore {
 
     /// Called on the main thread after the importer wrote new folders into mods/ (Import page, share sheet, archive
     /// sweep). The importer's rels come from archive/folder names (usually NFC); they are matched against the core's
-    /// own strings (see coreRel). Each imported mod becomes the variant in use for its target: the targets' other
+    /// own strings (see coreRel). With "Activate Imported Mods" on (ImportOptions.activateImported, the default) each
+    /// imported mod becomes the variant in use for its target: the targets' other
     /// enabled variants are switched off in one core call, then the imported ones on in one more (the core keeps one
     /// variant per target and would otherwise let the first in path order win), so a batch costs the same few
     /// manager.db writes and rescans as a single mod; when one import brings two variants of a target, the first in
-    /// path order wins. Skipped duplicates are not in `rels`, so they never change the variant in use. Then the
+    /// path order wins. With the option off the imported mods come in switched off and nothing that is in use changes:
+    /// they are handed to the core as off before its scan sees them (Core.addOff), because a new folder sorted before
+    /// the mod in use would otherwise take the target at that scan. Should one be on afterwards all the same, it is
+    /// switched off and the mod that was in use is put back. Skipped duplicates are not in `rels`, so they never change the variant in use. Then the
     /// import-time hashes are recorded and the history gets one entry per mod. No toast here: callers show one.
     @discardableResult func didImport(_ reports: [ImportReport], source: ImportSource) -> ImportOutcome {
         var out = ImportOutcome()
         let rels = reports.flatMap { $0.rels }
         var before: [String: ModEntry] = [:]
         for m in Core.listMods() where m.isActive && before[m.name] == nil { before[m.name] = m }
-        _ = Core.rescan()
+        let activate = ImportOptions.activateImported
+        if activate || rels.isEmpty || Core.addOff(rels: rels) <= 0 { _ = Core.rescan() }   // addOff scans itself when it added one
         var resolved: [ModEntry] = []
         if !rels.isEmpty {
             let known = Core.listMods()
@@ -1307,13 +1324,31 @@ final class ModStore {
             }
             let newRels = Set(resolved.map { $0.rel })
             let targets = Set(resolved.map { $0.name })
-            let others = known.filter { targets.contains($0.name) && !newRels.contains($0.rel) && $0.enabled }.map { $0.rel }
-            if !others.isEmpty && Core.setEnabled(rels: others, false) < 0 {
-                Core.log(.imports, "could not switch off \(others.count) other variant(s): manager.db not written", level: .error)
-            }
-            if !resolved.isEmpty && Core.setEnabled(rels: resolved.map { $0.rel }, true) < 0 {
-                out.notEnabled += resolved.map { $0.rel }
-                Core.log(.imports, "could not switch on \(resolved.count) mod(s): manager.db not written", level: .error)
+            if activate {
+                let others = known.filter { targets.contains($0.name) && !newRels.contains($0.rel) && $0.enabled }.map { $0.rel }
+                if !others.isEmpty && Core.setEnabled(rels: others, false) < 0 {
+                    Core.log(.imports, "could not switch off \(others.count) other variant(s): manager.db not written", level: .error)
+                }
+                if !resolved.isEmpty && Core.setEnabled(rels: resolved.map { $0.rel }, true) < 0 {
+                    out.notEnabled += resolved.map { $0.rel }
+                    Core.log(.imports, "could not switch on \(resolved.count) mod(s): manager.db not written", level: .error)
+                }
+            } else {
+                // they came in off (Core.addOff). One that is on all the same (its name was not found before the scan,
+                // or manager.db refused the write) is switched off now, and the mod it displaced is put back
+                let on = resolved.filter { $0.enabled }.map { $0.rel }
+                if !on.isEmpty {
+                    Core.log(.imports, "\(on.count) imported mod(s) came in switched on: switched off now (Activate Imported Mods is off)", level: .warning)
+                    if Core.setEnabled(rels: on, false) < 0 {
+                        Core.log(.imports, "could not switch off \(on.count) imported mod(s): manager.db not written", level: .error)
+                    }
+                    let now = Core.listMods()
+                    let back = targets.compactMap { before[$0] }.filter { old in !now.contains { $0.name == old.name && $0.isActive } && now.contains { $0.rel == old.rel } }.map { $0.rel }
+                    if !back.isEmpty && Core.setEnabled(rels: back, true) < 0 {
+                        Core.log(.imports, "could not put back \(back.count) mod(s) that were in use: manager.db not written", level: .error)
+                    }
+                }
+                Core.log(.imports, "\(resolved.count) imported mod(s) added switched off (Activate Imported Mods is off); what is in use is unchanged")
             }
             var hashed: [(rel: String, sig: UInt64, hash: ModHash)] = []
             for rep in reports {
@@ -1326,6 +1361,7 @@ final class ModStore {
             changed(.importLog)
         }
         rescan(silent: true)
+        guard activate else { return out }   // nothing was to come into use
         let newRels = Set(resolved.map { $0.rel })
         var seen = Set<String>()
         for m in resolved where seen.insert(m.name).inserted {

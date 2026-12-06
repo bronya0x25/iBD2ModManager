@@ -551,6 +551,47 @@ int bd2ml_set_enabled_many(const char *const *rels, int n, bool enabled) {
     return changed;
 }
 
+// Folders that were just put into mods/ come in switched off (bd2ml.h). A new folder is otherwise on, and the first
+// enabled folder in path order wins its target, so a scan that meets one sorted before the mod in use would hand it the
+// target. The folders are therefore written to the switched-off list BEFORE the scan sees them, under the name the
+// file system has for each: the scan's key is the stored name, byte for byte, while the caller's may be spelled with
+// another Unicode normalization (an archive's names are usually precomposed, Foundation writes them decomposed).
+// realpath() answers with the stored names on Apple's file systems. One manager.db write and one rescan. Main thread.
+int bd2ml_add_off(const char *const *rels, int n) {
+    if (!rels || n <= 0) return 0;
+    char root[1700]; if (!realpath(bd2ml_mods_dir(), root)) { LOGW(MODS, "add off: the mods folder cannot be read (%s)", strerror(errno)); return -1; }
+    size_t rl = strlen(root);
+    strvec want = {0};
+    for (int i = 0; i < n; i++) {
+        if (!rels[i] || !*rels[i] || rels[i][0] == '/') continue;
+        char p[1700], real[1700]; struct stat st;
+        if (snprintf(p, sizeof p, "%s/%s", bd2ml_mods_dir(), rels[i]) >= (int)sizeof p) continue;
+        if (!realpath(p, real) || stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) { LOGW(MODS, "add off: '%s' is no folder in mods/", rels[i]); continue; }
+        if (strncmp(real, root, rl) || real[rl] != '/' || !real[rl + 1]) { LOGW(MODS, "add off: '%s' lies outside mods/ (a link)", rels[i]); continue; }
+        if (sv_find(&want, real + rl + 1) < 0) sv_push(&want, real + rl + 1);
+    }
+    if (!want.n) return 0;
+    pthread_mutex_lock(&g_manager_mu);
+    strvec dis = {0};
+    manager_read(&dis);
+    int added = 0; char list[400] = ""; size_t ll = 0;
+    for (int i = 0; i < want.n; i++) {
+        if (sv_find(&dis, want.v[i]) >= 0) continue;
+        sv_push(&dis, want.v[i]);
+        if (added < 10 && ll + 8 < sizeof list) ll += (size_t)snprintf(list + ll, sizeof list - ll, "%s'%s'", added ? ", " : "", want.v[i]);
+        added++;
+    }
+    if (added > 10 && ll + 16 < sizeof list) snprintf(list + ll, sizeof list - ll, " (+%d)", added - 10);
+    bool ok = added ? manager_write(&dis) : true;
+    sv_free(&dis);
+    pthread_mutex_unlock(&g_manager_mu);
+    sv_free(&want);
+    if (!ok) { LOGE(MODS, "add off: manager.db not written (%s); the new folders come in as the scan finds them", bd2_db_error()); return -1; }
+    if (added) LOG(MODS, "%d new folder(s) come in switched off: %s", added, list);
+    g_rescan_after_switch = true; bd2ml_rescan(); g_rescan_after_switch = false;
+    return added;
+}
+
 // Enables `rel` and disables every other enabled mod with the same target name, in one manager.db write and one
 // rescan (bd2ml.h). Main thread. Returns the number of entries whose state changed, -1 if the file could not be
 // written, -2 if `rel` is unknown.

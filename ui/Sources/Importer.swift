@@ -38,6 +38,14 @@ enum ImportOptions {
         get { Prefs.bool(UIPrefs.skipDuplicates, default: true) }
         set { Prefs.set(UIPrefs.skipDuplicates, bool: newValue) }
     }
+
+    /// "Activate Imported Mods" (manager.db `ui.activate_imported`, default on): every mod an import brings becomes
+    /// the one in use for its target, and the mod that was in use for it is switched off (one mod per target). Off: the
+    /// imported mods come in switched off and nothing that is in use changes (ModStore.didImport). [any thread]
+    static var activateImported: Bool {
+        get { Prefs.bool(UIPrefs.activateImported, default: true) }
+        set { Prefs.set(UIPrefs.activateImported, bool: newValue) }
+    }
 }
 
 /// A mod left out of an import because an installed mod has the same content hash.

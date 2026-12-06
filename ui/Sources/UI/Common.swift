@@ -39,6 +39,8 @@ enum UIPrefs {
     static let archiveFailures = "ui.archive_failures"
     /// "Skip importing duplicate mods" on the Import page ("1"/"0", absent = on; ImportOptions).
     static let skipDuplicates = "ui.skip_duplicates"
+    /// "Activate Imported Mods" on the Import page ("1"/"0", absent = on; ImportOptions).
+    static let activateImported = "ui.activate_imported"
     /// Content hash per mod folder (JSON object rel -> "<sig hex> <sha-256 hex> <bytes>"; ModHashes).
     static let modHashes = "ui.mod_hashes"
     /// The import history (JSON array of {rel, name, target, source, time}; ImportHistory).
@@ -63,7 +65,7 @@ enum UIPrefs {
 
     /// Every key above (Export Diagnostics lists them in settings.txt).
     static let all = [language, tab, logLevel, charactersModdedOnly, modsView, modsOpenFolders, hideButton, buttonX,
-                      buttonY, hintShown, toggleShortcut, toggleGesture, knownMods, archiveFailures, skipDuplicates,
+                      buttonY, hintShown, toggleShortcut, toggleGesture, knownMods, archiveFailures, skipDuplicates, activateImported,
                       modHashes, importLog, agreementAt, supportSince, supportActiveSeconds, supportPrompted, importFolder,
                       updateChecked, updateETag, updateManifest, updateDismissed]
 }

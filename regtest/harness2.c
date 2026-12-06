@@ -193,6 +193,37 @@ int main(int argc, char **argv) {
     sh("mv", base, "T", "U"); bd2ml_rescan();
     m = find("U/a/char000920", &found); CHECK(found && !m.enabled, "twins moved: a stays off");
     m = find("U/b/char000920", &found); CHECK(found && !m.enabled, "twins moved: b stays off");
+    // new folders that come in switched off (bd2ml_add_off, an import with "Activate Imported Mods" off)
+    {   // the rule it is there for: a new folder sorted before the mod in use takes the target at a plain scan
+        mkmod(base, "Q/zz/char000951"); bd2ml_rescan();
+        m = find("Q/zz/char000951", &found); CHECK(found && m.enabled, "control: zz is in use");
+        mkmod(base, "Q/aa/char000951"); bd2ml_rescan();
+        m = find("Q/aa/char000951", &found); int aa_on = found && m.enabled; m = find("Q/zz/char000951", &found);
+        CHECK(aa_on && found && !m.enabled, "control: a new folder sorted first takes the target at a plain scan");
+        // with add_off the mod in use stays, and the new one is off from its first scan
+        mkmod(base, "P/zz/char000950"); bd2ml_rescan();
+        mkmod(base, "P/aa/char000950");
+        const char *one[1] = { "P/aa/char000950" };
+        CHECK(bd2ml_add_off(one, 1) == 1, "add off: one folder added");
+        m = find("P/aa/char000950", &found); CHECK(found && !m.enabled, "add off: the new folder is registered, switched off");
+        m = find("P/zz/char000950", &found); CHECK(found && m.enabled, "add off: the mod in use stays in use");
+        slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "|P/aa/char000950") != NULL, "add off: saved: %s", mj);
+        CHECK(bd2ml_add_off(one, 1) == 0, "add off: a second call adds nothing");
+        // a target without any other mod: the new folder is off too, nothing is in use for it
+        mkmod(base, "P/only/char000953");
+        const char *only[3] = { "P/only/char000953", "P/nowhere/char000954", "" };
+        CHECK(bd2ml_add_off(only, 3) == 1, "add off: a folder that is not there and an empty name are left out");
+        m = find("P/only/char000953", &found); CHECK(found && !m.enabled, "add off: the only mod of a target comes in off");
+        bd2_active_t act; CHECK(!bd2_reg_find_active("char000953", &act), "add off: nothing is in use for that target");
+        // the caller spells the name precomposed, the folder is stored decomposed: the stored name is what is saved
+        mkmod(base, "P/e\xCC\x81 pack/char000952");
+        const char *nfc[1] = { "P/\xC3\xA9 pack/char000952" };
+        int r952 = bd2ml_add_off(nfc, 1);
+        m = find("P/e\xCC\x81 pack/char000952", &found);
+        CHECK(r952 == 1 && found && !m.enabled, "add off: a name spelled with another normalization finds its folder (returned %d, found %d, enabled %d)", r952, found, (int)m.enabled);
+        const char *abs[2] = { "/tmp", "../outside" };
+        CHECK(bd2ml_add_off(abs, 2) == 0 && bd2ml_add_off(NULL, 3) == 0 && bd2ml_add_off(one, 0) == 0, "add off: paths outside mods/ and empty lists do nothing");
+    }
     // left for the second run (phase_moved): an off and an on mod in X, twins in W (a on, b off), an off mod deep down
     mkmod(base, "X/char000930"); mkmod(base, "X/char000931"); mkmod(base, "W/a/char000940"); sh("cp -Rp", base, "W/a", "W/b");
     bd2ml_rescan();

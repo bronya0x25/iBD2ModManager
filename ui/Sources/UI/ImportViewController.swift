@@ -6,16 +6,20 @@
 //     folders or both: ModImporter.folderItems), opened in place and read while its security scope is held. The Mods
 //     folder itself, a folder inside it or one holding it is turned down (its mods are installed already). Both pickers
 //     open in the folder the last picked items came from (UIPrefs.importFolder; the first time on a Mac: Downloads).
-//  2. While an import runs: "Imported 3 of 12" with a progress bar under it (one step per finished item through
-//     ModStore.runImport's progress callback; a picked folder counts what it holds).
-//  3. Results (Clear on the header's right empties the list; Import History keeps every entry): a summary row ("5 imported · 2 duplicates · 1 failed", one count per picked item: imported something /
-//     nothing but duplicates of installed mods / failed), then the items in that order — failed, already installed,
-//     imported (an item that imported something and skipped duplicates counts as imported and still names them) —
-//     newest first within each group.
-//  4. Import History and "Skip Importing Duplicate Mods" (ImportOptions, its own section). An import never replaces a
+//  2. The options, two switches in one section without a header (ImportOptions), right under the pickers so that a
+//     long list of results never pushes them away (owner, 2026-12-06): "Skip Importing Duplicate Mods" and "Activate
+//     Imported Mods" (on: every imported mod becomes the one in use for its target and the mod that was in use is
+//     switched off. Off: imported mods come in switched off. ModStore.didImport). An import never replaces a
 //     folder: it goes next to one of the same name as "<name> 2" (ModImporter); identical content is what the
 //     duplicate check catches. The duplicate sets themselves live on their own page (DuplicatesViewController, from
 //     the Mods tab).
+//  3. While an import runs: "Imported 3 of 12" with a progress bar under it (one step per finished item through
+//     ModStore.runImport's progress callback; a picked folder counts what it holds).
+//  4. Results (Clear on the header's right empties the list; Import History keeps every entry): a summary row ("5 imported · 2 duplicates · 1 failed", one count per picked item: imported something /
+//     nothing but duplicates of installed mods / failed), then the items in that order — failed, already installed,
+//     imported (an item that imported something and skipped duplicates counts as imported and still names them) —
+//     newest first within each group.
+//  5. Import History, the last row of the page.
 // Archives sent from other apps (share sheet / Open In) are imported without this page (OpenIn.swift), and archives
 // copied straight into mods/ are unpacked by the automatic rescan (ArchiveSweep, ModsFolder.swift); both only show a
 // toast. The bar holds only Back and the title. BD2UI_PREVIEW_IMPORT=sample (tools/ui_preview.sh --import sample) shows
@@ -84,7 +88,24 @@ final class ImportViewController: FormViewController {
         sections.append(FormSection(id: "addFolder", footer: ModStore.isMac ? L.chooseFolderFooterMac.s : L.chooseFolderFooter.s,
                                     rows: [folder]))
 
-        // 2. progress
+        // 2. the options
+        var skip = FormRow(id: "skipdup", title: L.skipDuplicates.s)
+        skip.symbol = "equal.square"
+        skip.titleLines = 0
+        skip.accessory = .toggle(ImportOptions.skipDuplicates) { on in
+            ImportOptions.skipDuplicates = on
+            Core.log(.ui, "settings: ui.skip_duplicates = \(on ? "on" : "off")")
+        }
+        var activate = FormRow(id: "activate", title: L.activateImported.s)
+        activate.symbol = "checkmark.circle"
+        activate.titleLines = 0
+        activate.accessory = .toggle(ImportOptions.activateImported) { on in
+            ImportOptions.activateImported = on
+            Core.log(.ui, "settings: ui.activate_imported = \(on ? "on" : "off")")
+        }
+        sections.append(FormSection(id: "options", rows: [skip, activate]))
+
+        // 3. progress
         switch busy {
         case .idle: break
         case .archives(let done, let total):
@@ -94,10 +115,10 @@ final class ImportViewController: FormViewController {
             sections.append(FormSection(id: "busy", rows: [r]))
         }
 
-        // 3. results
+        // 4. results
         if !reports.isEmpty { sections.append(resultsSection()) }
 
-        // 4. history, duplicates option
+        // 5. history
         var history = FormRow(id: "history", title: L.importHistory.s, style: .value)
         history.symbol = "clock.arrow.circlepath"
         let count = ImportHistory.shared.entries.count
@@ -107,15 +128,6 @@ final class ImportViewController: FormViewController {
             self?.navigationController?.pushViewController(ImportHistoryViewController(), animated: true)
         }
         sections.append(FormSection(id: "historyLink", rows: [history]))
-
-        var skip = FormRow(id: "skipdup", title: L.skipDuplicates.s)
-        skip.symbol = "equal.square"
-        skip.titleLines = 0
-        skip.accessory = .toggle(ImportOptions.skipDuplicates) { on in
-            ImportOptions.skipDuplicates = on
-            Core.log(.ui, "settings: ui.skip_duplicates = \(on ? "on" : "off")")
-        }
-        sections.append(FormSection(id: "duplicates", header: L.secDuplicates.s, rows: [skip]))
         setSections(sections)
     }
 

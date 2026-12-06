@@ -1,26 +1,48 @@
-// ModsViewController.swift — the Mods tab: one row per TARGET (the Spine asset / scene prefab a mod replaces, e.g.
+// ModsViewController.swift — the Mods tab, in two views chosen with the segmented control in the title (as the Phone
+// app's All / Missed): Types (the default) and Folders. The choice is remembered (`ui.mods_view`).
+//
+// Types: one row per TARGET (the Spine asset / scene prefab a mod replaces, e.g.
 // char000101, cutscene_char003604, illust_dating13, specialillust71), sectioned by type. A row shows the character
 // and costume, the kind, how many variants (mod folders) exist, which one is in use (or Off) and its preview images.
 // Its tag says Error or File issue, else Compat when the version in use was made for an older game version
 // (ModEntry.compat; the filter menu can show only those). Tapping the preview opens it full size; tapping anywhere else opens the variant chooser (TargetViewController).
 // Search covers target ids, character/costume names (all languages) and variant folder names; the filter menu
 // narrows by state and type. One mod per target can be on (core 0.5.1), so a row never has several "on".
-// Pull to refresh rescans the mods folder, which also starts the duplicate check (ModHashes, the row below).
 //
-// Bar: Edit on the left; Import ("+") and the filter menu on the right; the dock's × closes the panel. Edit mode
-// (multi-select, FormViewController.setMultiSelect) picks target rows only: Select All / Deselect All on the left (all
-// rows shown by the search and filter), Done on the right, the count as the title, and a toolbar with Turn On, Turn Off
+// Folders: the mods folder as Finder's list view shows nested folders, in one outline (ModTree.swift): a folder row
+// (disclosure chevron, folder glyph, name, how many mods lie below it and, in green before that, how many of them are
+// in use, when any is) opens or closes in place, and its content
+// follows one level further in: its folders first, then its own mods under one quiet heading per mod type. Mods lying
+// directly in mods/ come the same way at the top level, after the top-level folders. A mod row is the chooser's
+// version row (VersionRow, TargetViewController.swift: tap = use this version, the same swipes and context menu), its
+// first line naming the character and costume instead of the folder. Open folders are remembered
+// (`ui.mods_open_folders`, paths below mods/; all closed at first). Search (target, character and costume names in
+// every language, kind, the mod's path) and the filter menu (state and type, per mod) narrow the mods; while either is
+// active every folder with a match shows open with the count of what matched, without changing the remembered ones (a
+// folder closed then is open again when the search or filter changes). Opening or closing a folder animates when it
+// adds or removes at most `outlineAnimationRows` rows and the outline then has at most `outlineAnimationLimit`;
+// everything else applies without animation, as in the Types view. Folders may be nested any number deep, so the
+// lines move in for a quarter of the list's width at most (`outlineLevels`) and stay there for deeper folders.
+//
+// Both views: pull to refresh rescans the mods folder, which also starts the duplicate check (ModHashes, the row
+// below); the loader notice, "Unable to Load", the Duplicate Mods row and the empty states head the page alike.
+//
+// Bar: Edit on the left (Types only); Import ("+") and the filter menu on the right; the dock's × closes the panel. Edit
+// mode (multi-select, FormViewController.setMultiSelect) picks target rows only: Select All / Deselect All on the left (all
+// rows shown by the search and filter), Done on the right, the count as the title (in place of the view switch), and a
+// toolbar with Turn On, Turn Off
 // (no confirmation; ModStore.setTargets) and Delete (one confirmation, every variant of the picked targets:
 // ModStore.delete(targets:)). Picks survive searching and filtering (the actions cover rows hidden by them too); every
-// action ends edit mode.
+// action ends edit mode, and so does switching views.
 //
-// Row view models (FormRow) are computed once per store change; filtering only picks rows, so typing in the search
-// field never touches the character database or the file system.
+// Row view models (FormRow) are computed once per store change, for the view on screen (the other view's when it is
+// chosen); filtering only picks rows, so typing in the search field never touches the character database or the file
+// system.
 //
 // "Unable to Load" (top section, below the loader notice when there is one; hidden when empty): ModStore.unusable,
-// everything directly in mods/ the loader cannot use (archives that failed to unpack, folders without a mod, a .modfile
-// in the mods root, stray files), each with its reason and a Delete button (one confirmation, then
-// ModStore.deleteUnusable: removes that file or folder and rescans). Rebuilt on every rescan (`.unusable`); the search
+// what the loader cannot use in mods/ (files directly in it: archives that failed to unpack, a .modfile, stray files;
+// and folders without a mod wherever they lie, named by their path below mods/), each with its reason and a Delete
+// button (one confirmation, then ModStore.deleteUnusable: removes that file or folder and rescans). Rebuilt on every rescan (`.unusable`); the search
 // narrows it by name, the Errors filter keeps it, the other filters hide it.
 //
 // "Duplicate Mods · N sets" (own section right after it, only while the hash cache knows at least one set of identical
@@ -29,7 +51,22 @@
 import UIKit
 
 final class ModsViewController: FormViewController {
+    /// The page's two views (the segmented control in the title).
+    private enum ViewMode: String { case types, folders }
+
     private let store = ModStore.shared
+    /// The view on screen, and the one `ui.mods_view` remembers (a preview route shows another without changing it).
+    private var mode: ViewMode
+    private var savedMode: ViewMode
+    private lazy var viewSwitch: UISegmentedControl = {
+        let s = UISegmentedControl(items: [L.modsViewTypes.s, L.modsViewFolders.s])
+        s.selectedSegmentIndex = mode == .folders ? 1 : 0
+        s.addAction(UIAction { [weak self, weak s] _ in
+            guard let self = self, let s = s else { return }
+            self.setMode(s.selectedSegmentIndex == 1 ? .folders : .types, remember: true)
+        }, for: .valueChanged)
+        return s
+    }()
     private var query = ""
     private var stateFilter = ModStateFilter.all
     private var typeFilter: ModType?
@@ -72,10 +109,49 @@ final class ModsViewController: FormViewController {
     /// items' index by row id.
     private var itemIndex: [String: Int] = [:]
 
+    /// One mod folder of the Folders view.
+    private struct ModItem {
+        let mod: ModEntry
+        let type: ModType
+        /// Its state line shows a load error or file issues (the Errors filter).
+        let problem: Bool
+        let haystack: String
+        var row: FormRow
+        let costume: Costume?
+        var hasArt: Bool
+    }
+    private var modItems: [ModItem] = []
+    /// modItems' index by row id.
+    private var modIndex: [String: Int] = [:]
+    /// Every mod as a folder tree (of modItems' indices): the outline without a search or filter.
+    private var folderTree = ModFolder<Int>.tree(of: [Int]()) { _ in "" }
+    /// The row models of each view are built when it is shown after a store change.
+    private var typesStale = true
+    private var foldersStale = true
+    /// The Folders view's open folders (`ui.mods_open_folders`), by path below mods/.
+    private var openFolders: Set<String>
+    /// Folders closed by hand while a search or filter shows every folder open (forgotten when either changes).
+    private var closedWhileFiltering = Set<String>()
+    /// The preview route `mods#folders-open`: every folder shown open, nothing remembered.
+    private var previewAllOpen = false
+    /// Rows of the outline as last applied (how many a folder's opening or closing adds or removes).
+    private var outlineRowCount = 0
+    /// The deepest level the outline's lines move in to, for the width it was last built at (outlineLevels(width:)).
+    private var outlineLevels = 4
+    /// Opening or closing a folder animates when it adds or removes at most this many rows (about two screens of the
+    /// outline: the table animates the rows on screen and places the others at once)...
+    private static let outlineAnimationRows = 120
+    /// ...and the outline then has at most this many (the diff of a longer one is felt).
+    private static let outlineAnimationLimit = 600
+
     init() {
+        let saved: ViewMode = Prefs.string(UIPrefs.modsView) == ViewMode.folders.rawValue ? .folders : .types
+        savedMode = saved
+        mode = saved
+        openFolders = Self.loadOpenFolders()
         super.init(style: .insetGrouped, searchPlaceholder: L.modsSearchPlaceholder.s)
         title = L.tabMods.s
-        animationLimit = 0   // long list: structure changes apply without animation
+        animationLimit = 0   // long list: structure changes apply without animation (the outline's folders: see apply)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -133,8 +209,24 @@ final class ModsViewController: FormViewController {
 
     private func reload() {
         dirty = false
-        rebuildItems()
+        typesStale = true
+        foldersStale = true
+        rebuildShown()
         apply()
+    }
+
+    /// Builds the row models of the view on screen when they are older than the store.
+    private func rebuildShown() {
+        switch mode {
+        case .types:
+            guard typesStale else { return }
+            typesStale = false
+            rebuildItems()
+        case .folders:
+            guard foldersStale else { return }
+            foldersStale = false
+            rebuildModItems()
+        }
     }
 
     private func rebuildItems() {
@@ -219,10 +311,42 @@ final class ModsViewController: FormViewController {
         itemIndex = Dictionary(uniqueKeysWithValues: out.enumerated().map { ("t:" + $0.element.name, $0.offset) })
     }
 
+    /// The Folders view's mod rows (one per mod folder) and the folder tree they hang in.
+    private func rebuildModItems() {
+        let lang = store.language
+        var out: [ModItem] = []
+        out.reserveCapacity(store.mods.count)
+        for m in store.mods {
+            let costume = store.characters.character(for: m.target)
+            let art = costume.flatMap { CharIcons.shared.image(for: $0) }
+            let what = costume?.displayName(lang) ?? m.name
+            let row = VersionRow.make(m, place: .target(what), portrait: art, page: self)
+            var hay = [m.name, what, m.kindLabel, m.rel]
+            if let c = costume {
+                hay += [c.character, c.costume] + Array(c.characterNames.values) + Array(c.costumeNames.values)
+            }
+            let haystack = hay.joined(separator: "\n").precomposedStringWithCanonicalMapping.lowercased()
+            // as the row's state line shows it: a load error or file issues, in use or not
+            let problem = m.failed || !store.issues(for: m).isEmpty
+            out.append(ModItem(mod: m, type: m.target.type, problem: problem, haystack: haystack, row: row,
+                               costume: costume, hasArt: art != nil))
+        }
+        modItems = out
+        modIndex = Dictionary(out.enumerated().map { ("v:" + $0.element.mod.rel, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        folderTree = ModFolder.tree(of: Array(out.indices), inUse: { out[$0].mod.isActive }) { out[$0].mod.rel }
+    }
+
     /// A row about to show: ask the game for its costume's portrait, unless the folder's preview is already known.
     override func willDisplayRow(_ id: String) {
-        guard let i = itemIndex[id], i < items.count, !items[i].hasArt,
-              let c = items[i].costume, let spec = items[i].row.thumb else { return }
+        let costume: Costume?, spec: ThumbSpec?
+        if let i = itemIndex[id], i < items.count, !items[i].hasArt {
+            (costume, spec) = (items[i].costume, items[i].row.thumb)
+        } else if let i = modIndex[id], i < modItems.count, !modItems[i].hasArt {
+            (costume, spec) = (modItems[i].costume, modItems[i].row.thumb)
+        } else {
+            return
+        }
+        guard let c = costume, let spec = spec else { return }
         if case .image = ThumbnailLoader.shared.cached(ThumbnailLoader.key(spec, scale: max(2, traitCollection.displayScale))) { return }
         if CharIcons.shared.request(c) { refreshIcons() }
     }
@@ -240,6 +364,14 @@ final class ModsViewController: FormViewController {
             items[i].hasArt = true
             changed = true
         }
+        for i in modItems.indices where !modItems[i].hasArt {
+            guard let c = modItems[i].costume, let key = CharIcons.key(c), keys.contains(key),
+                  let img = CharIcons.shared.image(for: c) else { continue }
+            modItems[i].row.image = img
+            modItems[i].row.imageSide = CharIcons.cardSide
+            modItems[i].hasArt = true
+            changed = true
+        }
         guard changed else { return }
         if isOnScreen { apply() } else { dirty = true }
     }
@@ -254,23 +386,15 @@ final class ModsViewController: FormViewController {
 
     private var filterActive: Bool { stateFilter != .all || typeFilter != nil }
 
-    private func apply() {
-        let q = query.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping.lowercased()
-        var byType: [ModType: [FormRow]] = [:]
+    /// The search text as the haystacks hold theirs.
+    private var normalizedQuery: String {
+        query.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    /// `animateToggle`: a folder of the outline was opened or closed (when that animates: see the file header).
+    private func apply(animateToggle: Bool = false) {
+        let q = normalizedQuery
         var shown = 0
-        for it in items {
-            if let t = typeFilter, it.type != t { continue }
-            switch stateFilter {
-            case .all: break
-            case .enabled: if !it.hasEnabled { continue }
-            case .off: if it.hasEnabled { continue }
-            case .problems: if !it.problem { continue }
-            case .compat: if !it.compat { continue }
-            }
-            if !q.isEmpty && !it.haystack.contains(q) { continue }
-            byType[it.type, default: []].append(it.row)
-            shown += 1
-        }
         var sections: [FormSection] = []
         let st = store.state
         if st.isProblem {
@@ -303,11 +427,23 @@ final class ModsViewController: FormViewController {
             sections.append(FormSection(id: "duplicates", rows: [r]))
             shown += 1
         }
-        for t in ModType.allCases {
-            guard let rows = byType[t], !rows.isEmpty else { continue }
-            sections.append(FormSection(id: "type:" + t.rawValue, header: "\(t.label) · \(rows.count)", rows: rows))
+        var animate = false
+        switch mode {
+        case .types:
+            let (body, n) = typeSections(query: q)
+            sections += body
+            shown += n
+            animationLimit = 0
+        case .folders:
+            let (body, n) = outlineSections(query: q)
+            sections += body
+            shown += n
+            let rows = body.reduce(0) { $0 + $1.rows.count }
+            animate = animateToggle && abs(rows - outlineRowCount) <= Self.outlineAnimationRows
+            outlineRowCount = rows
+            animationLimit = Self.outlineAnimationLimit
         }
-        setSections(sections, animated: false)
+        setSections(sections, animated: animate)
         if multiSelecting {
             picked.formIntersection(items.map(\.name))   // targets that are gone
             setSelected(Set(picked.map { "t:" + $0 }))
@@ -323,12 +459,184 @@ final class ModsViewController: FormViewController {
                                      }))
         } else if shown == 0 {
             setEmptyState(EmptyState(symbol: "magnifyingglass", title: L.noResults.s,
-                                     message: filterActive ? L.noResultsFiltered.s : L.noResultsQuery.f(query),
+                                     message: mode == .folders ? (filterActive ? L.noModsFiltered.s : L.noModsQuery.f(query))
+                                                               : (filterActive ? L.noResultsFiltered.s : L.noResultsQuery.f(query)),
                                      buttonTitle: filterActive ? L.clearFilters.s : nil,
                                      action: { [weak self] in self?.setFilters(state: .all, type: nil) }))
         } else {
             setEmptyState(nil)
         }
+    }
+
+    /// The Types view: a section per mod type with the target rows the search and filter keep, and how many.
+    private func typeSections(query q: String) -> ([FormSection], Int) {
+        var byType: [ModType: [FormRow]] = [:]
+        var shown = 0
+        for it in items {
+            if let t = typeFilter, it.type != t { continue }
+            switch stateFilter {
+            case .all: break
+            case .enabled: if !it.hasEnabled { continue }
+            case .off: if it.hasEnabled { continue }
+            case .problems: if !it.problem { continue }
+            case .compat: if !it.compat { continue }
+            }
+            if !q.isEmpty && !it.haystack.contains(q) { continue }
+            byType[it.type, default: []].append(it.row)
+            shown += 1
+        }
+        var sections: [FormSection] = []
+        for t in ModType.allCases {
+            guard let rows = byType[t], !rows.isEmpty else { continue }
+            sections.append(FormSection(id: "type:" + t.rawValue, header: "\(t.label) · \(rows.count)", rows: rows))
+        }
+        return (sections, shown)
+    }
+
+    // ---- the Folders view ----
+
+    /// A search or filter (or the preview route) shows every folder open.
+    private var showsAllOpen: Bool { previewAllOpen || filterActive || !normalizedQuery.isEmpty }
+
+    /// The Folders view: one section, the outline of the mods the search and filter keep, and how many.
+    private func outlineSections(query q: String) -> ([FormSection], Int) {
+        let filtering = filterActive || !q.isEmpty
+        let root = filtering ? ModFolder.tree(of: modItems.indices.filter { matches(modItems[$0], query: q) },
+                                              inUse: { modItems[$0].mod.isActive }) { modItems[$0].mod.rel }
+                             : folderTree
+        guard root.count > 0 else { return ([], 0) }
+        let open = showsAllOpen ? Set(root.allPaths).subtracting(closedWhileFiltering) : openFolders
+        let lines = ModOutline.rows(of: root, open: open, groups: ModType.allCases) { modItems[$0].type }
+        var rows: [FormRow] = []
+        rows.reserveCapacity(lines.count)
+        // every line keeps one level for the chevron in front of its symbol, so the mods' previews line up with the
+        // folder glyphs beside them, as Finder lines up files with folders. Folders may be nested any number deep: past
+        // `outlineLevels` the lines stop moving in, so a mod's name keeps room on a phone.
+        outlineLevels = Self.outlineLevels(width: tableView.bounds.width)
+        let deepest = outlineLevels
+        for line in lines {
+            switch line {
+            case .folder(let f, let depth, let isOpen):
+                var r = FormRow(id: "f:" + f.path, title: f.name, style: .value)
+                r.value = "\(f.count)"
+                if f.inUse > 0 {   // how many of them are in use, in green before the count
+                    let both = NSMutableAttributedString(string: "\(f.inUse)", attributes: [.foregroundColor: Palette.ok])
+                    both.append(NSAttributedString(string: "\u{2003}\(f.count)"))
+                    r.value = both.string
+                    r.attributedValue = both
+                }
+                r.titleLines = 2
+                r.symbol = "folder.fill"
+                r.indent = min(depth, deepest) + 1
+                r.disclosure = isOpen
+                let path = f.path
+                r.action = { [weak self] in self?.toggleFolder(path) }
+                rows.append(r)
+            case .group(let t, let count, let folder, let depth):
+                var r = FormRow(id: "g:\(t.rawValue):\(folder)", title: "\(t.label) · \(count)", style: .heading)
+                r.indent = min(depth, deepest) + 1
+                rows.append(r)
+            case .mod(let i, let depth):
+                var r = modItems[i].row
+                r.indent = min(depth, deepest) + 1
+                rows.append(r)
+            }
+        }
+        return ([FormSection(id: "outline", header: "\(L.modsFolder.s) · \(root.count)", rows: rows)], root.count)
+    }
+
+    /// How many levels the outline indents at `width`: the indentation takes a quarter of the list at most (four levels
+    /// on an iPhone held upright, which is a creator, a month, a pack and its mods; more in a wide window), and never
+    /// fewer than four. Deeper lines stay at the last level's indentation.
+    private static func outlineLevels(width: CGFloat) -> Int {
+        max(4, Int(width / 4 / FormCell.indentStep) - 1)
+    }
+
+    /// The list's width changed (rotation, a resized window): the outline indents for the new one.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard mode == .folders, isOnScreen, Self.outlineLevels(width: tableView.bounds.width) != outlineLevels else { return }
+        apply()
+    }
+
+    /// The search and filter, per mod folder.
+    private func matches(_ it: ModItem, query q: String) -> Bool {
+        if let t = typeFilter, it.type != t { return false }
+        switch stateFilter {
+        case .all: break
+        case .enabled: if !it.mod.enabled { return false }
+        case .off: if it.mod.enabled { return false }
+        case .problems: if !it.problem { return false }
+        case .compat: if !it.mod.compat { return false }
+        }
+        return q.isEmpty || it.haystack.contains(q)
+    }
+
+    /// A tap on a folder row: open or close it. While a search or filter shows every folder open, only for as long
+    /// as they stay; otherwise remembered.
+    private func toggleFolder(_ path: String) {
+        if showsAllOpen {
+            if closedWhileFiltering.remove(path) == nil { closedWhileFiltering.insert(path) }
+        } else {
+            if openFolders.remove(path) == nil { openFolders.insert(path) }
+            saveOpenFolders()
+        }
+        apply(animateToggle: true)
+    }
+
+    private static func loadOpenFolders() -> Set<String> {
+        guard let s = Prefs.string(UIPrefs.modsOpenFolders), let d = s.data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: d) as? [String] else { return [] }
+        return Set(list)
+    }
+
+    /// Saves the open folders that still exist (a folder moved or deleted since is forgotten).
+    private func saveOpenFolders() {
+        openFolders.formIntersection(folderTree.allPaths)
+        guard !openFolders.isEmpty else {
+            Prefs.set(UIPrefs.modsOpenFolders, nil)
+            return
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: openFolders.sorted()),
+              let s = String(data: d, encoding: .utf8) else { return }
+        Prefs.set(UIPrefs.modsOpenFolders, s)
+    }
+
+    /// Shows the Types or the Folders view (the segmented control; `remember`: as the user's choice). Edit mode ends.
+    private func setMode(_ m: ViewMode, remember: Bool) {
+        if remember {
+            savedMode = m
+            previewAllOpen = false
+            Prefs.set(UIPrefs.modsView, m.rawValue)
+        }
+        finishEditing()
+        let idx = m == .folders ? 1 : 0
+        if viewSwitch.selectedSegmentIndex != idx { viewSwitch.selectedSegmentIndex = idx }
+        guard m != mode else {
+            apply()
+            return
+        }
+        mode = m
+        rebuildShown()
+        setBarItems()
+        apply()
+        // another list: it starts at its top
+        tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+    }
+
+    /// The preview hosts' routes `mods#folders` and `mods#folders-open`: the Folders view with the remembered open
+    /// folders, or with every folder open. Neither view nor folders are remembered.
+    func previewFolders(allOpen: Bool) {
+        previewAllOpen = allOpen
+        closedWhileFiltering = []
+        setMode(.folders, remember: false)
+    }
+
+    /// Any other preview route to the Mods tab: the view the page remembers, as the user left it.
+    func endPreview() {
+        guard previewAllOpen || mode != savedMode else { return }
+        previewAllOpen = false
+        setMode(savedMode, remember: false)
     }
 
     // ---- "Unable to Load" ----
@@ -387,8 +695,9 @@ final class ModsViewController: FormViewController {
 
     override func searchTextChanged(_ text: String) {
         query = text
+        closedWhileFiltering = []
         apply()
-        if !items.isEmpty, tableView.numberOfSections > 0, tableView.numberOfRows(inSection: 0) > 0 {
+        if tableView.numberOfSections > 0, tableView.numberOfRows(inSection: 0) > 0 {
             tableView.scrollToRow(at: IndexPath(row: 0, section: 0), at: .top, animated: false)
         }
     }
@@ -398,6 +707,7 @@ final class ModsViewController: FormViewController {
     private func setFilters(state: ModStateFilter, type: ModType?) {
         stateFilter = state
         typeFilter = type
+        closedWhileFiltering = []
         updateFilterItem()
         apply()
     }
@@ -448,18 +758,21 @@ final class ModsViewController: FormViewController {
 
     // ---- edit mode ----
 
+    /// In edit mode the title says what is picked, so the view switch gives way to it.
     private func setBarItems() {
         if multiSelecting {
+            navigationItem.titleView = nil
             navigationItem.leftBarButtonItem = selectAllItem
             navigationItem.rightBarButtonItems = [doneItem]
         } else {
-            navigationItem.leftBarButtonItem = editItem
+            navigationItem.titleView = viewSwitch
+            navigationItem.leftBarButtonItem = mode == .types ? editItem : nil
             navigationItem.rightBarButtonItems = [addItem, filterItem]
         }
     }
 
     @objc private func startEditing() {
-        guard !multiSelecting else { return }
+        guard !multiSelecting, mode == .types else { return }
         picked = []
         setMultiSelect(true, animated: true)
         tableView.refreshControl = nil
@@ -470,8 +783,10 @@ final class ModsViewController: FormViewController {
         updateEditingBar()
     }
 
-    /// The preview hosts' route `mods#edit`: edit mode with the first `n` rows picked.
+    /// The preview hosts' route `mods#edit`: edit mode (in the Types view) with the first `n` rows picked.
     func previewEditMode(picking n: Int) {
+        previewAllOpen = false
+        if mode != .types { setMode(.types, remember: false) }
         startEditing()
         picked = Set(shownTargets.prefix(n))
         setSelected(Set(picked.map { "t:" + $0 }))

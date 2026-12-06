@@ -17,6 +17,10 @@ enum UIPrefs {
     /// The Logs page's level filter: "problems" = warnings and errors only; absent = every line.
     static let logLevel = "ui.log_level"
     static let charactersModdedOnly = "ui.characters_modded_only"
+    /// The Mods tab's view: types | folders; absent = types.
+    static let modsView = "ui.mods_view"
+    /// The folders the Mods tab's Folders view shows open (JSON array of paths below mods/; absent = all closed).
+    static let modsOpenFolders = "ui.mods_open_folders"
     static let hideButton = "ui.hide_button"
     /// Floating button position as fractions of the usable area.
     static let buttonX = "ui.button_x"
@@ -58,7 +62,7 @@ enum UIPrefs {
     static let updateDismissed = "ui.update_dismissed"
 
     /// Every key above (Export Diagnostics lists them in settings.txt).
-    static let all = [language, tab, logLevel, charactersModdedOnly, hideButton, buttonX,
+    static let all = [language, tab, logLevel, charactersModdedOnly, modsView, modsOpenFolders, hideButton, buttonX,
                       buttonY, hintShown, toggleShortcut, toggleGesture, knownMods, archiveFailures, skipDuplicates,
                       modHashes, importLog, agreementAt, supportSince, supportActiveSeconds, supportPrompted, importFolder,
                       updateChecked, updateETag, updateManifest, updateDismissed]

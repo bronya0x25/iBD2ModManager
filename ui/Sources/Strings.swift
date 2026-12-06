@@ -162,9 +162,9 @@ enum L: CaseIterable {
         langTraditionalChinese
     // MARK: Mods tab
     case modsSearchPlaceholder, importMods, variantCount, inUseAX, offOriginalArt, badgeError, badgeFileIssue,
-        badgeCompat, needsAttention, noModsTitle, noModsMessage, noResultsFiltered, noResultsQuery, useVersion,
+        badgeCompat, needsAttention, noModsTitle, noModsMessage, noResultsFiltered, noResultsQuery, noModsFiltered, noModsQuery, useVersion,
         turnOffOriginal, turnOn, turnOff, edit, selectAll, deselectAll, selectMods, selectedCount, deleteTargetsTitle,
-        deleteTargetsMessage, toastDeletedFolders
+        deleteTargetsMessage, toastDeletedFolders, modsViewTypes, modsViewFolders
     // MARK: Variant chooser
     case noModsShort, noModReplaces, noModsInstalled, noModsInstalledHint, originalArt, offAX, inUse, inUseLoaded,
         loadErrorSeeLog, fileIssueCount, targetFooter, target, type, character, costume, seenThisSession, costumeID,
@@ -436,6 +436,8 @@ extension L {
         case .noModsTitle: return ["No Mods Yet", "아직 모드가 없습니다", "MODがまだありません", "还没有模组", "還沒有模組"]
         case .noModsMessage: return ["Import a .zip, .7z, .rar or folder, or put mod folders or archives into the {0} in the app's Documents.", ".zip·.7z·.rar 파일이나 폴더를 가져오거나 앱 Documents의 {0}에 모드 폴더나 압축 파일을 넣으세요.", ".zip・.7z・.rar かフォルダを読み込むか、アプリのDocuments内の{0}にMODフォルダやアーカイブを入れてください。", "导入 .zip、.7z、.rar 或文件夹，或把模组文件夹或压缩包放进应用 Documents 中的{0}。", "匯入 .zip、.7z、.rar 或資料夾，或把模組資料夾或壓縮檔放進 App 的 Documents 中的{0}。"]
         case .noResultsFiltered: return ["No targets match the search and the current filter.", "검색어와 현재 필터에 맞는 대상이 없습니다.", "検索と現在のフィルタに一致する対象はありません。", "没有符合搜索和当前筛选条件的目标。", "沒有符合搜尋和目前篩選條件的目標。"]
+        case .noModsFiltered: return ["No mods match the search and the current filter.", "검색어와 현재 필터에 맞는 모드가 없습니다.", "検索と現在のフィルタに一致するMODはありません。", "没有符合搜索和当前筛选条件的模组。", "沒有符合搜尋和目前篩選條件的模組。"]
+        case .noModsQuery: return ["No mods match “{0}”.", "“{0}”와(과) 일치하는 모드가 없습니다.", "「{0}」に一致するMODはありません。", "没有与“{0}”匹配的模组。", "沒有與「{0}」相符的模組。"]
         case .noResultsQuery: return ["No targets match “{0}”.", "“{0}”와(과) 일치하는 대상이 없습니다.", "「{0}」に一致する対象はありません。", "没有与“{0}”匹配的目标。", "沒有與「{0}」相符的目標。"]
         case .useVersion: return ["Use Version", "버전 선택", "使うバージョン", "使用版本", "使用版本"]
         case .turnOffOriginal: return ["Turn Off (Original Art)", "끄기(원본 아트)", "オフ（元のアート）", "关闭（原版美术）", "關閉（原版美術）"]
@@ -449,6 +451,8 @@ extension L {
         case .deleteTargetsTitle: return ["Delete {0} target?|Delete {0} targets?", "대상 {0}개를 삭제할까요?", "{0} 件の対象を削除しますか？", "要删除 {0} 个目标吗？", "要刪除 {0} 個目標嗎？"]
         case .deleteTargetsMessage: return ["Every version of them is removed from the Mods folder, {0} folder in all. They show their original art the next time they load. This cannot be undone.|Every version of them is removed from the Mods folder, {0} folders in all. They show their original art the next time they load. This cannot be undone.", "모든 버전이 Mods 폴더에서 삭제됩니다(폴더 {0}개). 다음에 불러올 때 원본 아트로 표시됩니다. 되돌릴 수 없습니다.", "すべてのバージョンがModsフォルダから削除されます（{0} フォルダ）。次に読み込んだときから元のアートで表示されます。元に戻せません。", "它们的所有版本都将从 Mods 文件夹中删除（共 {0} 个文件夹）。下次加载时会显示原版美术。此操作无法撤销。", "它們的所有版本都將從 Mods 資料夾中刪除（共 {0} 個資料夾）。下次載入時會顯示原版美術。此操作無法復原。"]
         case .toastDeletedFolders: return ["Deleted {0} mod folder|Deleted {0} mod folders", "모드 폴더 {0}개를 삭제했습니다", "{0} 件のMODフォルダを削除しました", "已删除 {0} 个模组文件夹", "已刪除 {0} 個模組資料夾"]
+        case .modsViewTypes: return ["Types", "유형", "種類", "类型", "類型"]
+        case .modsViewFolders: return ["Folders", "폴더", "フォルダ", "文件夹", "資料夾"]
         // MARK: Variant chooser
         case .noModsShort: return ["No Mods", "모드 없음", "MODなし", "无模组", "無模組"]
         case .noModReplaces: return ["No mod folder replaces {0} any more.", "{0}을(를) 교체하는 모드 폴더가 더 이상 없습니다.", "{0} を置き換えるMODフォルダはもうありません。", "已没有替换 {0} 的模组文件夹。", "已沒有替換 {0} 的模組資料夾。"]

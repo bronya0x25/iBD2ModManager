@@ -20,7 +20,10 @@
 // extension pages, ExtensionPages.swift; e.g. `settings#about`, `settings.language`) selects the tab, pushes the page
 // and scrolls to the section whenever the key changes; on the Logs page the section is the area filter
 // (`settings.log#mods`, `settings.log#all`; the older `log`, `log#mods` mean the same); `mods#edit` is the Mods tab in
-// edit mode with its first two rows picked; `settings.update` is Settings with the update sheet over it (when a newer
+// edit mode (its Types view) with its first two rows picked; `mods#folders` is the Mods tab's Folders view with the
+// folders the page remembers open, `mods#folders-open` the same with every folder open (neither route changes the
+// remembered view or folders, and any other route to the tab shows the remembered view again); `settings.update` is
+// Settings with the update sheet over it (when a newer
 // version is known, e.g. with BD2UI_PREVIEW_UPDATE=sample; any other route dismisses the sheet). While a host drives
 // the panel this way the update sheet does not show by itself. The UI only reads the key; a value already present when
 // the dylib loaded is ignored (PanelRoute.baseline), so a stale key in the game's defaults never replaces the
@@ -235,11 +238,22 @@ final class PanelViewController: UIViewController, UITabBarControllerDelegate {
             nav.popToRootViewController(animated: false)
             nav.pushViewController(page, animated: false)
         }
-        if let s = section, !s.isEmpty {
+        if tab == PanelTab.mods.rawValue, parts.count == 1, let mods = nav.topViewController as? ModsViewController {
+            // the Mods tab's own preview states; any other route to it shows the view it remembers (and scrolls)
+            let s = section ?? ""
+            DispatchQueue.main.async {
+                switch s {
+                case "edit": mods.previewEditMode(picking: 2)
+                case "folders": mods.previewFolders(allOpen: false)
+                case "folders-open": mods.previewFolders(allOpen: true)
+                default:
+                    mods.endPreview()
+                    if !s.isEmpty { mods.scrollToSection(s) }
+                }
+            }
+        } else if let s = section, !s.isEmpty {
             if parts.count > 1, parts[1] == "log", let log = nav.topViewController as? LogViewController {
                 log.showArea(s == "all" ? nil : s)
-            } else if tab == PanelTab.mods.rawValue, parts.count == 1, s == "edit", let mods = nav.topViewController as? ModsViewController {
-                DispatchQueue.main.async { mods.previewEditMode(picking: 2) }
             } else {
                 DispatchQueue.main.async { (nav.topViewController as? FormViewController)?.scrollToSection(s) }
             }

@@ -27,6 +27,9 @@ xcrun swiftc -parse-as-library -O "$HERE/logline_test.swift" "$HERE/../ui/Source
 # the update check's reading of versions.json (ui/Sources/UpdateManifest.swift, Foundation only)
 xcrun swiftc -parse-as-library -O "$HERE/update_test.swift" "$HERE/../ui/Sources/UpdateManifest.swift" -o "$OUT/update_test"
 "$OUT/update_test"
+# the Mods tab's folder outline (ui/Sources/ModTree.swift, Foundation only)
+xcrun swiftc -parse-as-library -O "$HERE/modtree_test.swift" "$HERE/../ui/Sources/ModTree.swift" -o "$OUT/modtree_test"
+"$OUT/modtree_test" | tail -1
 # 7z import (core/sevenzip.c on core/lzma): fixtures are made with 7zz when it is installed (brew install sevenzip)
 if command -v 7zz >/dev/null 2>&1; then
   FX="$OUT/7z-fixtures"; rm -rf "$FX" "$OUT/7z-out"; mkdir -p "$FX/src/PackA/char000301" "$OUT/7z-out"

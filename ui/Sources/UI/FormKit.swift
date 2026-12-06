@@ -9,6 +9,14 @@
 // A row may bring its own content configuration (`content`, e.g. the memory chart of Settings) instead of the list
 // cell's; `contentSignature` then says when it changed, and the row's title and accessibility label still describe it
 // (a content view with controls of its own lists them through FormContentAccessibility, after the row's element).
+//
+// Outlines (the Mods tab's Folders view, drawn as Finder's list view draws nested folders) need three things a row can
+// have: an indentation level (`indent`, the cell's own indentationLevel, so the separator moves in with the content),
+// an open / closed disclosure chevron in the innermost level right before the symbol (`disclosure`), and quiet heading
+// lines inside a section (style `.heading`). A row without them is drawn exactly as before.
+//
+// A row may carry a quiet tint over its background (`background`, Manage Mods Storage's mod in use): a translucent
+// layer between the cell's own background and its content. A row without one gets no layer.
 import UIKit
 
 // MARK: - Row model
@@ -73,7 +81,12 @@ struct ThumbSpec: Hashable {
 }
 
 struct FormRow {
-    enum Style { case plain, value, subtitle, button, destructive }
+    enum Style {
+        case plain, value, subtitle, button, destructive
+        /// A quiet line inside a section that heads the rows after it (the Folders view's mod types): the text in the
+        /// section header's font, colour and case. Give it no action.
+        case heading
+    }
 
     var id: String
     var title: String
@@ -81,6 +94,9 @@ struct FormRow {
     var subtitle: String? = nil
     var attributedSubtitle: NSAttributedString? = nil
     var value: String? = nil
+    /// The value with colours of its own (the Folders view's two numbers), drawn in place of `value` in a row
+    /// without a subtitle. Give `value` the same text. Parts without a colour or font take the value's.
+    var attributedValue: NSAttributedString? = nil
     /// Colour of the value / subtitle text (default secondary label).
     var valueColor: UIColor? = nil
     /// Plain SF Symbol in front of the title (tinted), or a Settings-style tile when `tile` is set.
@@ -108,6 +124,11 @@ struct FormRow {
     var titleLines = 1
     var subtitleLines = 0
     var accessory: FormAccessory = .none
+    /// Outline level: the content (and the separator under it) starts this many FormCell.indentStep further in.
+    var indent = 0
+    /// An outline's disclosure chevron in the innermost indentation level, right before the symbol: false = closed
+    /// (pointing forward), true = open (pointing down), nil = none. Needs an `indent` of 1 or more.
+    var disclosure: Bool? = nil
     var enabled = true
     /// Can be picked in the page's multi-select mode (FormViewController.setMultiSelect, e.g. the Mods tab's Edit).
     var selectable = false
@@ -137,7 +158,8 @@ struct FormRow {
         h.combine(action == nil); h.combine(accessibilityLabel); h.combine(accessibilityValue)
         h.combine(titleFont?.hashValue); h.combine(valueColor?.hashValue); h.combine(thumbTap == nil)
         h.combine(image.map { ObjectIdentifier($0) }); h.combine(imageSide)
-        h.combine(content == nil); h.combine(contentSignature)
+        h.combine(content == nil); h.combine(contentSignature); h.combine(indent); h.combine(disclosure)
+        h.combine(attributedValue)
         return h.finalize()
     }
 }
@@ -211,6 +233,13 @@ final class FormCell: UITableViewCell {
     private var stack: AccessoryStack?
     private var spinner: UIActivityIndicatorView?
     private var externalArrow: UIImageView?
+    /// One outline level (FormRow.indent), as wide as the disclosure chevron's place in it.
+    static let indentStep: CGFloat = 18
+    /// The outline's chevron (FormRow.disclosure): a view of the cell, not of the content view, which a new content
+    /// configuration may replace.
+    private var disclosureView: UIImageView?
+    /// The row and open state the chevron last showed: it turns (animated) only when the same row opens or closes.
+    private var disclosureShown: (id: String, open: Bool)?
     /// Performs the row's current action (set by the controller; looked up by id at activation time).
     var activate: (@MainActor (String) -> Bool)?
     private lazy var axRow = RowAccessibilityElement(accessibilityContainer: self)
@@ -232,6 +261,7 @@ final class FormCell: UITableViewCell {
         super.prepareForReuse()
         if let k = thumbKey { ThumbnailLoader.shared.cancel(key: k, owner: self) }
         thumbKey = nil
+        disclosureShown = nil   // another row's chevron is set, not turned
     }
 
     func configure(_ row: FormRow) {
@@ -254,9 +284,18 @@ final class FormCell: UITableViewCell {
         switch row.style {
         case .button: c.textProperties.color = row.enabled ? tintColor : .tertiaryLabel
         case .destructive: c.textProperties.color = row.enabled ? .systemRed : .tertiaryLabel
+        case .heading:   // as the section headers of the same table draw it (all capitals on the Mac)
+            let h = UIListContentConfiguration.groupedHeader().textProperties
+            c.textProperties.font = h.font
+            c.textProperties.color = h.color
+            c.textProperties.transform = h.transform
+            c.directionalLayoutMargins.top = 12
+            c.directionalLayoutMargins.bottom = 6
         default: c.textProperties.color = row.titleColor ?? (row.enabled ? .label : .tertiaryLabel)
         }
         if let a = row.attributedSubtitle {
+            c.secondaryAttributedText = a
+        } else if let a = row.attributedValue, row.subtitle == nil {
             c.secondaryAttributedText = a
         } else if let s = row.subtitle ?? row.value {
             c.secondaryText = s
@@ -336,6 +375,15 @@ final class FormCell: UITableViewCell {
         } else {
             contentConfiguration = row.content ?? c
         }
+
+        // Outline level: the cell's own indentation widens its leading layout margin, which the list content keeps,
+        // so the symbol, the text and the separator all move in. A cell that never shows an outline row is not touched.
+        if indentationLevel != row.indent {
+            indentationWidth = Self.indentStep
+            indentationLevel = row.indent
+            setNeedsLayout()
+        }
+        configureDisclosure(row)
 
         // accessories
         accessoryView = nil
@@ -465,6 +513,53 @@ final class FormCell: UITableViewCell {
         fitSegmented(cellWidth: bounds.width)   // before the cell places its accessory and content view
         super.layoutSubviews()
         axRow.accessibilityFrameInContainerSpace = bounds
+        layoutDisclosure()
+    }
+
+    // ---- outline disclosure ----
+
+    /// The chevron points forward when closed and down when open; when the same row opens or closes in place (the
+    /// page re-configures the visible cells after its update) it turns, as Finder's triangle does.
+    private func configureDisclosure(_ row: FormRow) {
+        guard let open = row.disclosure, row.indent > 0 else {
+            disclosureView?.isHidden = true
+            disclosureShown = nil
+            return
+        }
+        let v = disclosureView ?? makeDisclosure()
+        v.isHidden = false
+        let down = effectiveUserInterfaceLayoutDirection == .rightToLeft ? -CGFloat.pi / 2 : CGFloat.pi / 2
+        let turn = { v.transform = open ? CGAffineTransform(rotationAngle: down) : .identity }
+        if let last = disclosureShown, last.id == row.id, last.open != open, window != nil {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut], animations: turn)
+        } else {
+            turn()
+        }
+        disclosureShown = (row.id, open)
+        setNeedsLayout()
+    }
+
+    private func makeDisclosure() -> UIImageView {
+        let cfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        let v = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration: cfg))
+        v.tintColor = .secondaryLabel
+        v.contentMode = .center
+        v.isUserInteractionEnabled = false   // a tap on it is a tap on the row
+        addSubview(v)
+        disclosureView = v
+        return v
+    }
+
+    /// The chevron fills the innermost indentation level: the one step right before where the content starts.
+    private func layoutDisclosure() {
+        guard let v = disclosureView, !v.isHidden else { return }
+        let step = Self.indentStep
+        let lead = contentView.directionalLayoutMargins.leading
+        let f = contentView.frame
+        let x = effectiveUserInterfaceLayoutDirection == .rightToLeft ? f.maxX - lead + step / 2 : f.minX + lead - step / 2
+        v.bounds = CGRect(x: 0, y: 0, width: step, height: step)   // bounds and center, not frame: it may be turned
+        v.center = CGPoint(x: x, y: f.midY)
+        bringSubviewToFront(v)
     }
 
     /// The table measures a row at its real width here: the segmented control is sized for that width first, so the

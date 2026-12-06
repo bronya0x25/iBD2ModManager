@@ -165,63 +165,9 @@ final class TargetViewController: FormViewController {
         off.action = { if inUse != nil { ModStore.shared.turnOff(target: name) } }
         rows.append(off)
 
-        let small = UIFont.preferredFont(forTextStyle: .footnote)
         let portrait = store.costume(forTarget: name).flatMap { CharIcons.shared.image(for: $0) }
         for m in vs {
-            let rel = m.rel
-            let issues = store.issues(for: m)
-            let sub = NSMutableAttributedString()
-            if let img = UIImage(systemName: "folder", withConfiguration: UIImage.SymbolConfiguration(font: small, scale: .small))?
-                .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) {
-                sub.append(NSAttributedString(attachment: NSTextAttachment(image: img)))
-            }
-            sub.append(NSAttributedString(string: " " + (m.parentPath ?? "mods"),
-                                          attributes: [.font: small, .foregroundColor: UIColor.secondaryLabel]))
-            var state: [(String, UIColor)] = []
-            if m.enabled { state.append((m.loaded ? L.inUseLoaded.s : L.inUse.s, Palette.ok)) }
-            if m.failed { state.append((L.loadErrorSeeLog.s, Palette.bad)) }
-            if !issues.isEmpty { state.append((issues.count == 1 ? issues[0] : L.fileIssueCount.n(issues.count), Palette.bad)) }
-            for (i, s) in state.enumerated() {
-                sub.append(NSAttributedString(string: (i == 0 ? "\n" : " · ") + s.0,
-                                              attributes: [.font: small, .foregroundColor: s.1]))
-            }
-            var r = FormRow(id: "v:" + rel, title: m.displayName, style: .subtitle)
-            r.attributedSubtitle = sub
-            r.subtitleLines = 3
-            r.titleLines = 2
-            r.symbol = type.symbol
-            r.tile = type.color
-            r.tileSide = 36
-            if let a = portrait {   // the costume's portrait, until (unless) the folder's preview loads
-                r.image = a
-                r.imageSide = CharIcons.cardSide
-            }
-            let folder = m.folder
-            r.thumb = ThumbSpec(folder: folder, height: 48)
-            r.thumbTap = { [weak self] i in self?.openPreview(folder, index: i) }
-            // the Compat tag in front of the checkmark; an error in the state line wins over it
-            let compat = m.compat && !m.failed && issues.isEmpty
-            r.accessory = .choice(checked: m.enabled, detailLabel: L.detailsFor.f(m.displayName), detail: { [weak self] in
-                self?.openDetail(rel)
-            }, badge: compat ? (L.badgeCompat.s, ModCompat.color) : nil)
-            r.accessibilityLabel = "\(m.displayName), \(sub.string.replacingOccurrences(of: "\n", with: ", "))"
-            r.action = m.enabled ? {} : { [weak self] in self?.choose(rel) }
-            r.menu = { [weak self] in self?.variantMenu(rel) }
-            r.leadingSwipe = { [weak self] in
-                guard let self = self, let cur = self.mod(rel) else { return [] }
-                if cur.enabled {
-                    return [swipe(L.off.s, symbol: "circle.slash", color: Palette.warn) { ModStore.shared.turnOff(target: name) }]
-                }
-                return [swipe(L.use.s, symbol: "checkmark.circle", color: Palette.ok) { [weak self] in self?.choose(rel) }]
-            }
-            r.trailingSwipe = { [weak self] in
-                guard self != nil else { return [] }
-                return [
-                    swipe(L.delete.s, symbol: "trash", color: Palette.bad, style: .destructive) { [weak self] in self?.confirmDelete(rel) },
-                    swipe(L.details.s, symbol: "info.circle", color: .systemGray) { [weak self] in self?.openDetail(rel) },
-                ]
-            }
-            rows.append(r)
+            rows.append(VersionRow.make(m, place: .folder, portrait: portrait, page: self))
         }
         let footer: String? = single ? L.targetFooter.s : nil
         return FormSection(id: "t:" + name, header: header, footer: footer, rows: rows)
@@ -285,33 +231,123 @@ final class TargetViewController: FormViewController {
         }
     }
 
+}
+
+/// One mod folder as a version row: the chooser's rows above and the mod rows of the Mods tab's Folders view
+/// (ModsViewController) are this one builder, so the two cannot drift apart. Title = the mod folder's name; under it
+/// where it lies (or what it replaces, see Place) and its state (in use, load error, file issues); the folder's
+/// preview with the costume's portrait, else the type's tile, as placeholder; the Compat tag, the checkmark of the
+/// version in use and the ⓘ button (the mod's page). Tap = use this version; swipes: Use / Off, Delete, Details; the
+/// context menu the same and more. Everything it does is looked up again by `rel` when it runs (the row may be older
+/// than the registry) and is pushed on, or confirmed over, `page`.
+@MainActor
+enum VersionRow {
+    /// The first line under the title.
+    enum Place {
+        /// The folder the mod lies in ("mods" for one directly in it): the chooser, where every row is the same target.
+        case folder
+        /// What the mod replaces (the character and costume, else the target name): the Folders view, whose outline
+        /// already shows where the mod lies.
+        case target(String)
+    }
+
+    static func make(_ m: ModEntry, place: Place, portrait: UIImage?, page: UIViewController) -> FormRow {
+        let store = ModStore.shared
+        let rel = m.rel
+        let name = m.name
+        let type = m.target.type
+        let issues = store.issues(for: m)
+        let small = UIFont.preferredFont(forTextStyle: .footnote)
+        let sub = NSMutableAttributedString()
+        switch place {
+        case .folder:
+            if let img = UIImage(systemName: "folder", withConfiguration: UIImage.SymbolConfiguration(font: small, scale: .small))?
+                .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) {
+                sub.append(NSAttributedString(attachment: NSTextAttachment(image: img)))
+            }
+            sub.append(NSAttributedString(string: " " + (m.parentPath ?? "mods"),
+                                          attributes: [.font: small, .foregroundColor: UIColor.secondaryLabel]))
+        case .target(let text):
+            sub.append(NSAttributedString(string: text, attributes: [.font: small, .foregroundColor: UIColor.secondaryLabel]))
+        }
+        var state: [(String, UIColor)] = []
+        if m.enabled { state.append((m.loaded ? L.inUseLoaded.s : L.inUse.s, Palette.ok)) }
+        if m.failed { state.append((L.loadErrorSeeLog.s, Palette.bad)) }
+        if !issues.isEmpty { state.append((issues.count == 1 ? issues[0] : L.fileIssueCount.n(issues.count), Palette.bad)) }
+        for (i, s) in state.enumerated() {
+            sub.append(NSAttributedString(string: (i == 0 ? "\n" : " · ") + s.0,
+                                          attributes: [.font: small, .foregroundColor: s.1]))
+        }
+        var r = FormRow(id: "v:" + rel, title: m.displayName, style: .subtitle)
+        r.attributedSubtitle = sub
+        r.subtitleLines = 3
+        r.titleLines = 2
+        r.symbol = type.symbol
+        r.tile = type.color
+        r.tileSide = 36
+        if let a = portrait {   // the costume's portrait, until (unless) the folder's preview loads
+            r.image = a
+            r.imageSide = CharIcons.cardSide
+        }
+        let folder = m.folder
+        r.thumb = ThumbSpec(folder: folder, height: 48)
+        r.thumbTap = { [weak page] i in page.map { openPreview(folder, index: i, from: $0) } }
+        // the Compat tag in front of the checkmark; an error in the state line wins over it
+        let compat = m.compat && !m.failed && issues.isEmpty
+        r.accessory = .choice(checked: m.enabled, detailLabel: L.detailsFor.f(m.displayName), detail: { [weak page] in
+            page.map { openDetail(rel, from: $0) }
+        }, badge: compat ? (L.badgeCompat.s, ModCompat.color) : nil)
+        if case .folder = place {   // the chooser's rows keep the label they had; no page gets a new one
+            r.accessibilityLabel = "\(m.displayName), \(sub.string.replacingOccurrences(of: "\n", with: ", "))"
+        }
+        r.action = m.enabled ? {} : { [weak page] in if page != nil { choose(rel) } }
+        r.menu = { [weak page] in page.flatMap { menu(rel, page: $0) } }
+        r.leadingSwipe = { [weak page] in
+            guard page != nil, let cur = mod(rel) else { return [] }
+            if cur.enabled {
+                return [swipe(L.off.s, symbol: "circle.slash", color: Palette.warn) { ModStore.shared.turnOff(target: name) }]
+            }
+            return [swipe(L.use.s, symbol: "checkmark.circle", color: Palette.ok) { [weak page] in if page != nil { choose(rel) } }]
+        }
+        r.trailingSwipe = { [weak page] in
+            guard page != nil else { return [] }
+            return [
+                swipe(L.delete.s, symbol: "trash", color: Palette.bad, style: .destructive) { [weak page] in
+                    page.map { confirmDelete(rel, from: $0) }
+                },
+                swipe(L.details.s, symbol: "info.circle", color: .systemGray) { [weak page] in page.map { openDetail(rel, from: $0) } },
+            ]
+        }
+        return r
+    }
+
     // ---- actions ----
 
-    private func mod(_ rel: String) -> ModEntry? { store.mods.first { $0.rel == rel } }
+    private static func mod(_ rel: String) -> ModEntry? { ModStore.shared.mods.first { $0.rel == rel } }
 
-    private func choose(_ rel: String) {
+    private static func choose(_ rel: String) {
         guard let m = mod(rel) else { return }
-        store.choose(m)
+        ModStore.shared.choose(m)
     }
 
-    private func openDetail(_ rel: String) {
-        navigationController?.pushViewController(ModDetailViewController(rel: rel), animated: true)
+    private static func openDetail(_ rel: String, from page: UIViewController) {
+        page.navigationController?.pushViewController(ModDetailViewController(rel: rel), animated: true)
     }
 
-    private func openPreview(_ folder: String, index: Int) {
+    private static func openPreview(_ folder: String, index: Int, from page: UIViewController) {
         guard let vc = ImageViewerController.preview(in: folder, index: index) else { return }
-        navigationController?.pushViewController(vc, animated: true)
+        page.navigationController?.pushViewController(vc, animated: true)
     }
 
-    private func confirmDelete(_ rel: String) {
+    private static func confirmDelete(_ rel: String, from page: UIViewController) {
         guard let m = mod(rel) else { return }
-        Alerts.confirm(self, title: L.deleteTitle.f(m.displayName), message: L.deleteMessage.f(m.rel, m.name),
-                       choices: [.init(L.deleteMod.s, .destructive) { [weak self] in
-                           if let cur = self?.mod(rel) { ModStore.shared.delete(cur) }
+        Alerts.confirm(page, title: L.deleteTitle.f(m.displayName), message: L.deleteMessage.f(m.rel, m.name),
+                       choices: [.init(L.deleteMod.s, .destructive) { [weak page] in
+                           if page != nil, let cur = mod(rel) { ModStore.shared.delete(cur) }
                        }])
     }
 
-    private func variantMenu(_ rel: String) -> UIMenu? {
+    private static func menu(_ rel: String, page: UIViewController) -> UIMenu? {
         guard let m = mod(rel) else { return nil }
         var items: [UIMenuElement] = []
         if m.enabled {
@@ -320,19 +356,25 @@ final class TargetViewController: FormViewController {
                 ModStore.shared.turnOff(target: name)
             })
         } else {
-            items.append(UIAction(title: L.useThisVersion.s, image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.choose(rel) })
+            items.append(UIAction(title: L.useThisVersion.s, image: UIImage(systemName: "checkmark.circle")) { [weak page] _ in
+                if page != nil { choose(rel) }
+            })
         }
-        items.append(UIAction(title: L.details.s, image: UIImage(systemName: "info.circle")) { [weak self] _ in self?.openDetail(rel) })
-        items.append(UIAction(title: L.renameEllipsis.s, image: UIImage(systemName: "pencil")) { [weak self] _ in
-            guard let self = self, let cur = self.mod(rel) else { return }
-            self.navigationController?.pushViewController(RenameViewController(mod: cur, done: nil), animated: true)
+        items.append(UIAction(title: L.details.s, image: UIImage(systemName: "info.circle")) { [weak page] _ in
+            page.map { openDetail(rel, from: $0) }
+        })
+        items.append(UIAction(title: L.renameEllipsis.s, image: UIImage(systemName: "pencil")) { [weak page] _ in
+            guard let page = page, let cur = mod(rel) else { return }
+            page.navigationController?.pushViewController(RenameViewController(mod: cur, done: nil), animated: true)
         })
         if ModStore.isMac {
             items.append(UIAction(title: L.showInFinder.s, image: UIImage(systemName: "folder")) { _ in ModStore.shared.revealInFinder(m.folder) })
         }
         items.append(UIAction(title: L.copyPath.s, image: UIImage(systemName: "link")) { _ in ModStore.shared.copy(m.folder) })
         items.append(UIMenu(title: "", options: .displayInline, children: [
-            UIAction(title: L.deleteEllipsis.s, image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDelete(rel) },
+            UIAction(title: L.deleteEllipsis.s, image: UIImage(systemName: "trash"), attributes: .destructive) { [weak page] _ in
+                page.map { confirmDelete(rel, from: $0) }
+            },
         ]))
         return UIMenu(title: m.displayName, children: items)
     }

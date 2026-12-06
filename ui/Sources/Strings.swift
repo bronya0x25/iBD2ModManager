@@ -143,7 +143,7 @@ enum L: CaseIterable {
         healthFailed, stateWaiting, statePaused, stateHooksFailed, stateWaitingMsg, stateActiveMsg,
         statePausedMsg, stateHooksFailedMsg, stateFailedMsg, resumeMods
     // MARK: Settings
-    case modManager, language, rescanModsFolder, pullToRescan, pauseMods, rescanFooter,
+    case modManager, language, manageModsStorage, pullToRescan, pauseMods,
         secOverlay, showFloatingButton, resetButtonPosition, keyboardShortcut, gesture, overlayFooter,
         overlayFooterHidden, shortcutRecording, shortcutNeedsModifier, reset, resetToDefault, resetShortcutAX,
         gestureDoubleTap, gestureSwipeUp, gestureSwipeDown, gestureSwipeLeft, gestureSwipeRight, gestureFooter,
@@ -155,6 +155,10 @@ enum L: CaseIterable {
         mib, memPeak,
         memModTextures, memOfBudget, memFreeMemory, gib, memHeadroom, memLimitEntitled,
         exportDiagnostics, exportDiagnosticsFooter, toastExportFailed
+    // MARK: Manage Mods Storage (Settings)
+    case storageInUseCount, storageNotInUseCount, storageModsBytes, storageCacheBytes, storageSelectedBytes,
+        storageCalculating, storageModSize, storageAllInUse, storageEmptyFooter, clearUnusedCache, clearUnusedCacheFooter,
+        clearUnusedCacheTitle, clearUnusedCacheMessage, storageDeleteTitle, storageDeleteMessage, storageDeleteNoSize
     // MARK: Character data (the Characters tab's empty state, CharacterSync)
     case charDataBuilding, charDataNotLoaded, charDataFirstInstall
     // MARK: Language page
@@ -210,6 +214,7 @@ enum L: CaseIterable {
     case toastRescanned, toastCouldNotUpdate, toastUsing, toastDisabled, toastNotInstalled,
         toastCouldNotSave, toastAlreadyInUse, toastTargetOff, toastEnabledN, toastDisabledN, toastPaused,
         toastPausedRestored, toastResumed, toastOutsideMods, toastDeleted, toastDeleteFailed, toastBadName,
+        toastCachePruned, toastCacheNothing, toastCachePruneFailed,
         toastNameExists, toastRenameFailed, toastRenamedButOn, toastRenamed,
         toastImported, toastNotEnabledSuffix,
         toastImportedPartly, toastCopied,
@@ -339,10 +344,9 @@ extension L {
         // MARK: Settings
         case .modManager: return ["Mod Manager", "모드 관리자", "MODマネージャー", "模组管理器", "模組管理器"]
         case .language: return ["Language", "언어", "言語", "语言", "語言"]
-        case .rescanModsFolder: return ["Rescan Mods Folder", "모드 폴더 다시 검색", "MODフォルダを再スキャン", "重新扫描模组文件夹", "重新掃描模組資料夾"]
+        case .manageModsStorage: return ["Manage Mods Storage", "모드 저장 공간 관리", "MODのストレージを管理", "管理模组存储空间", "管理模組儲存空間"]
         case .pullToRescan: return ["Pull to rescan mods folder", "당겨서 모드 폴더 다시 검색", "引っ張ってMODフォルダを再スキャン", "下拉重新扫描模组文件夹", "下拉重新掃描模組資料夾"]
         case .pauseMods: return ["Pause Mods", "모드 일시 정지", "MODを一時停止", "暂停模组", "暫停模組"]
-        case .rescanFooter: return ["The mods folder is rescanned at launch and each time you return to the game.", "모드 폴더는 실행할 때와 게임으로 돌아올 때마다 다시 검색됩니다.", "MODフォルダは起動時とゲームに戻るたびに再スキャンされます。", "启动时以及每次回到游戏时都会重新扫描模组文件夹。", "啟動時以及每次回到遊戲時都會重新掃描模組資料夾。"]
         case .secOverlay: return ["Overlay", "오버레이", "オーバーレイ", "悬浮层", "浮動層"]
         case .showFloatingButton: return ["Show Floating Button", "플로팅 버튼 표시", "フローティングボタンを表示", "显示悬浮按钮", "顯示浮動按鈕"]
         case .resetButtonPosition: return ["Reset Button Position", "버튼 위치 초기화", "ボタンの位置をリセット", "重置按钮位置", "重設按鈕位置"]
@@ -404,6 +408,23 @@ extension L {
         case .exportDiagnostics: return ["Export Diagnostics", "진단 정보 내보내기", "診断情報を書き出す", "导出诊断信息", "匯出診斷資訊"]
         case .exportDiagnosticsFooter: return ["Export Diagnostics shares a zip of the log, memory figures, settings and mod list, with no game files or account data.", "진단 정보 내보내기는 로그, 메모리 기록, 설정, 모드 목록을 zip 파일로 공유하며 게임 파일이나 계정 정보는 담지 않습니다.", "「診断情報を書き出す」はログ・メモリの記録・設定・MOD一覧をzipで共有します。ゲームのファイルやアカウント情報は含みません。", "“导出诊断信息”会把日志、内存记录、设置和模组列表打包为 zip 分享，不含游戏文件或账号信息。", "「匯出診斷資訊」會把日誌、記憶體記錄、設定和模組列表打包成 zip 分享，不含遊戲檔案或帳號資訊。"]
         case .toastExportFailed: return ["Could not create the diagnostics file — see Logs in Settings", "진단 파일을 만들지 못했습니다 — 설정의 로그를 확인하세요", "診断ファイルを作成できませんでした — 設定の「ログ」を確認してください", "无法创建诊断文件 — 请查看“设置”中的“日志”", "無法建立診斷檔案 — 請查看「設定」中的「日誌」"]
+        // MARK: Manage Mods Storage
+        case .storageInUseCount: return ["{0} in use", "사용 중 {0}개", "使用中 {0} 件", "使用中 {0} 个", "使用中 {0} 個"]
+        case .storageNotInUseCount: return ["{0} not in use", "사용 안 함 {0}개", "未使用 {0} 件", "未使用 {0} 个", "未使用 {0} 個"]
+        case .storageModsBytes: return ["{0} mods", "모드 {0}", "MOD {0}", "模组 {0}", "模組 {0}"]
+        case .storageCacheBytes: return ["{0} cache", "캐시 {0}", "キャッシュ {0}", "缓存 {0}", "快取 {0}"]
+        case .storageSelectedBytes: return ["{0} Selected", "{0} 선택됨", "{0} 選択中", "已选择 {0}", "已選擇 {0}"]
+        case .storageCalculating: return ["Calculating…", "계산 중…", "計算中…", "正在计算…", "正在計算…"]
+        case .storageModSize: return ["{0} ({1} cache)", "{0} (캐시 {1})", "{0}（キャッシュ {1}）", "{0}（缓存 {1}）", "{0}（快取 {1}）"]
+        case .storageAllInUse: return ["All mods are in use", "모든 모드가 사용 중입니다", "すべてのMODが使用中です", "所有模组都在使用中", "所有模組都在使用中"]
+        case .storageEmptyFooter: return ["Mods that are off or replaced by another version show here.", "꺼져 있거나 다른 버전으로 바뀐 모드가 여기에 표시됩니다.", "オフのMODや、別のバージョンに切り替えたMODがここに表示されます。", "已关闭或被其他版本替换的模组会显示在这里。", "已關閉或被其他版本取代的模組會顯示在這裡。"]
+        case .clearUnusedCache: return ["Clear Unused Cache", "사용하지 않는 캐시 지우기", "未使用のキャッシュを消去", "清理未使用的缓存", "清理未使用的快取"]
+        case .clearUnusedCacheFooter: return ["Mods in use keep their cache.", "사용 중인 모드의 캐시는 유지됩니다.", "使用中のMODのキャッシュは残ります。", "正在使用的模组会保留缓存。", "正在使用的模組會保留快取。"]
+        case .clearUnusedCacheTitle: return ["Clear Unused Cache?", "사용하지 않는 캐시를 지울까요?", "未使用のキャッシュを消去しますか？", "要清理未使用的缓存吗？", "要清理未使用的快取嗎？"]
+        case .clearUnusedCacheMessage: return ["This frees {0}.", "{0}의 공간이 확보됩니다.", "{0} を解放します。", "将释放 {0}。", "將釋放 {0}。"]
+        case .storageDeleteTitle: return ["Delete {0} mod?|Delete {0} mods?", "모드 {0}개를 삭제할까요?", "{0} 件のMODを削除しますか？", "要删除 {0} 个模组吗？", "要刪除 {0} 個模組嗎？"]
+        case .storageDeleteMessage: return ["This frees {0} and cannot be undone.", "{0}의 공간이 확보되며 되돌릴 수 없습니다.", "{0} を解放します。元に戻せません。", "将释放 {0}，且无法撤销。", "將釋放 {0}，且無法復原。"]
+        case .storageDeleteNoSize: return ["This cannot be undone.", "되돌릴 수 없습니다.", "元に戻せません。", "此操作无法撤销。", "此操作無法復原。"]
         // MARK: Character data
         case .charDataBuilding: return ["Reading the game's data…", "게임 데이터를 읽는 중…", "ゲームのデータを読み込み中…", "正在读取游戏数据…", "正在讀取遊戲資料…"]
         case .charDataNotLoaded: return ["Character Data Hasn't Been Loaded", "캐릭터 데이터를 아직 불러오지 않았습니다", "キャラクターデータはまだ読み込まれていません", "尚未加载角色数据", "尚未載入角色資料"]
@@ -658,6 +679,9 @@ extension L {
         case .toastResumed: return ["Mods resumed", "모드를 재개했습니다", "MODを再開しました", "已恢复模组", "已恢復模組"]
         case .toastOutsideMods: return ["Refusing to touch a folder outside the mods folder: {0}", "mods 폴더 밖의 폴더는 건드리지 않습니다: {0}", "mods フォルダの外のフォルダは操作しません：{0}", "拒绝操作 mods 文件夹之外的文件夹：{0}", "拒絕操作 mods 資料夾之外的資料夾：{0}"]
         case .toastDeleted: return ["Deleted {0}", "{0} 삭제함", "{0} を削除しました", "已删除 {0}", "已刪除 {0}"]
+        case .toastCachePruned: return ["Freed {0}", "{0} 확보함", "{0} を解放しました", "已释放 {0}", "已釋放 {0}"]
+        case .toastCacheNothing: return ["No cache to clear", "지울 캐시가 없습니다", "消去するキャッシュはありません", "没有可清理的缓存", "沒有可清理的快取"]
+        case .toastCachePruneFailed: return ["Could not clear the cache", "캐시를 지우지 못했습니다", "キャッシュを消去できませんでした", "无法清理缓存", "無法清理快取"]
         case .toastDeleteFailed: return ["Delete failed: {0}", "삭제 실패: {0}", "削除に失敗しました：{0}", "删除失败：{0}", "刪除失敗：{0}"]
         case .toastBadName: return ["Choose a name without “/”, “:” or a leading dot", "“/”, “:” 또는 맨 앞 점이 없는 이름을 사용하세요", "「/」「:」や先頭のドットを含まない名前にしてください", "名称不能包含“/”“:”，也不能以点开头", "名稱不能包含「/」「:」，也不能以點開頭"]
         case .toastNameExists: return ["A folder named “{0}” already exists", "“{0}” 폴더가 이미 있습니다", "「{0}」という名前のフォルダがすでにあります", "已存在名为“{0}”的文件夹", "已存在名為「{0}」的資料夾"]

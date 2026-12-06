@@ -7,7 +7,7 @@
 #
 #   tools/ui_preview.sh [--mods DIR] [--tabs LIST] [--cache FILE] [--icons DIR] [--progress P] [--memory sample]
 #                       [--log FILE] [--agreement pending] [--size WxH] [--import sample] [--language CODE]
-#                       [--update sample] [--appearance light|dark] [--charpage ID]
+#                       [--update sample] [--appearance light|dark] [--charpage ID] [--storage sample]
 #     --mods DIR       copy mod folders from DIR into the preview's mods folder (default: a few generated stub mods)
 #     --tabs LIST      comma-separated panel routes, one snapshot each (default mods,characters,settings,settings.log); a route
 #                      is <tab>[.<page>][#<section>] as in ui/Sources/UI/PanelViewController.swift, e.g. mods.detail,
@@ -44,21 +44,25 @@
 #                      (BD2UI_PREVIEW_CHARPAGE): the character button shows beside the floating button when ID is in
 #                      the character data (--cache), with its head icon when --icons has the costume's icon file, else
 #                      the silhouette; seen in 9-closed.png (both buttons hide while the panel is open)
+#     --storage sample Settings › Manage Mods Storage (route settings.storage, settings.storage#edit) gets made-up cache
+#                      files from the scan (BD2UI_PREVIEW_STORAGE): the host has no game, so the loader makes none, and
+#                      the storage bar, the mods' sizes and Clear Unused Cache would show no cache
 #   -> out/ui_preview/snaps/: 0-before.png, <n>-<route>.png per --tabs entry, 9-closed.png
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/out/ui_preview"; APP="$OUT/BD2TestHost.app"; HOMEDIR="$OUT/home"; SNAPS="$OUT/snaps"
-MODS=""; TABS="mods,characters,settings,settings.log"; CACHE=""; ICONS=""; PROGRESS=""; MEMORY=""; LOGFILE=""; AGREEMENT="accepted"; SIZE=""; IMPORT=""; LANGUAGE=""; UPDATE=""; APPEARANCE=""; CHARPAGE=""
+MODS=""; TABS="mods,characters,settings,settings.log"; CACHE=""; ICONS=""; PROGRESS=""; MEMORY=""; LOGFILE=""; AGREEMENT="accepted"; SIZE=""; IMPORT=""; LANGUAGE=""; UPDATE=""; APPEARANCE=""; CHARPAGE=""; STORAGE=""
 while [ $# -gt 0 ]; do
-  case "$1" in --mods|--tabs|--cache|--icons|--progress|--memory|--log|--agreement|--size|--import|--language|--update|--appearance|--charpage)
+  case "$1" in --mods|--tabs|--cache|--icons|--progress|--memory|--log|--agreement|--size|--import|--language|--update|--appearance|--charpage|--storage)
     [ $# -ge 2 ] || { echo "ui_preview.sh: $1 needs a value (see the header of tools/ui_preview.sh)" >&2; exit 2; } ;; esac
-  case "$1" in --mods) MODS="$2"; shift 2 ;; --tabs) TABS="$2"; shift 2 ;; --cache) CACHE="$2"; shift 2 ;; --icons) ICONS="$2"; shift 2 ;; --progress) PROGRESS="$2"; shift 2 ;; --memory) MEMORY="$2"; shift 2 ;; --log) LOGFILE="$2"; shift 2 ;; --agreement) AGREEMENT="$2"; shift 2 ;; --size) SIZE="$2"; shift 2 ;; --import) IMPORT="$2"; shift 2 ;; --language) LANGUAGE="$2"; shift 2 ;; --update) UPDATE="$2"; shift 2 ;; --appearance) APPEARANCE="$2"; shift 2 ;; --charpage) CHARPAGE="$2"; shift 2 ;; *) echo "ui_preview.sh: unknown argument $1 (see the header of tools/ui_preview.sh)" >&2; exit 2 ;; esac
+  case "$1" in --mods) MODS="$2"; shift 2 ;; --tabs) TABS="$2"; shift 2 ;; --cache) CACHE="$2"; shift 2 ;; --icons) ICONS="$2"; shift 2 ;; --progress) PROGRESS="$2"; shift 2 ;; --memory) MEMORY="$2"; shift 2 ;; --log) LOGFILE="$2"; shift 2 ;; --agreement) AGREEMENT="$2"; shift 2 ;; --size) SIZE="$2"; shift 2 ;; --import) IMPORT="$2"; shift 2 ;; --language) LANGUAGE="$2"; shift 2 ;; --update) UPDATE="$2"; shift 2 ;; --appearance) APPEARANCE="$2"; shift 2 ;; --charpage) CHARPAGE="$2"; shift 2 ;; --storage) STORAGE="$2"; shift 2 ;; *) echo "ui_preview.sh: unknown argument $1 (see the header of tools/ui_preview.sh)" >&2; exit 2 ;; esac
 done
 [ -z "$SIZE" ] || [[ "$SIZE" =~ ^[0-9]+x[0-9]+$ ]] || { echo "ui_preview.sh: --size takes WxH in points, e.g. 430x932" >&2; exit 2; }
 case "$AGREEMENT" in accepted|pending) ;; *) echo "ui_preview.sh: --agreement takes 'pending' (default: accepted)" >&2; exit 2 ;; esac
 case "$LANGUAGE" in ""|en|kr|jp|cn|tw) ;; *) echo "ui_preview.sh: --language takes en, kr, jp, cn or tw" >&2; exit 2 ;; esac
 case "$UPDATE" in ""|sample) ;; *) echo "ui_preview.sh: --update takes 'sample'" >&2; exit 2 ;; esac
 case "$APPEARANCE" in ""|light|dark) ;; *) echo "ui_preview.sh: --appearance takes light or dark" >&2; exit 2 ;; esac
+case "$STORAGE" in ""|sample) ;; *) echo "ui_preview.sh: --storage takes 'sample'" >&2; exit 2 ;; esac
 [ -z "$CHARPAGE" ] || [[ "$CHARPAGE" =~ ^[0-9]{6}$ ]] || { echo "ui_preview.sh: --charpage takes a 6-digit costume id, e.g. 000708" >&2; exit 2; }
 DYLIB="$ROOT/out/macabi/libbd2modloader.dylib"
 [ -f "$DYLIB" ] || { echo "build first: ./build.sh macabi" >&2; exit 1; }
@@ -94,7 +98,7 @@ else
   # one stub switched off (manager.db's disabled_mods, the table the core reads; nothing reads a manager.json any more)
   sqlite3 "$B/manager.db" "CREATE TABLE IF NOT EXISTS disabled_mods(rel TEXT PRIMARY KEY) WITHOUT ROWID; INSERT OR IGNORE INTO disabled_mods(rel) VALUES('Pack/illust_dating3');"
 fi
-HOME="$HOMEDIR" BD2_PREVIEW_SIZE="$SIZE" BD2_DYLIB="$DYLIB" BD2_SNAP_DIR="$SNAPS" BD2_TABS="$TABS" BD2UI_PREVIEW_PROGRESS="$PROGRESS" BD2UI_PREVIEW_MEMORY="$MEMORY" BD2UI_PREVIEW_IMPORT="$IMPORT" BD2UI_PREVIEW_UPDATE="$UPDATE" BD2UI_PREVIEW_CHARPAGE="$CHARPAGE" "$APP/Contents/MacOS/BD2TestHost" -ApplePersistenceIgnoreState YES 2>&1 | grep -E 'snapshot|done|fail' || true
+HOME="$HOMEDIR" BD2_PREVIEW_SIZE="$SIZE" BD2_DYLIB="$DYLIB" BD2_SNAP_DIR="$SNAPS" BD2_TABS="$TABS" BD2UI_PREVIEW_PROGRESS="$PROGRESS" BD2UI_PREVIEW_MEMORY="$MEMORY" BD2UI_PREVIEW_IMPORT="$IMPORT" BD2UI_PREVIEW_UPDATE="$UPDATE" BD2UI_PREVIEW_CHARPAGE="$CHARPAGE" BD2UI_PREVIEW_STORAGE="$STORAGE" "$APP/Contents/MacOS/BD2TestHost" -ApplePersistenceIgnoreState YES 2>&1 | grep -E 'snapshot|done|fail' || true
 # the host's own preferences and window state live in the real ~/Library; drop them (and the host starts with
 # window restoration off: after a crash AppKit would otherwise wait on its "reopen windows?" alert)
 defaults delete local.bd2ml.testhost >/dev/null 2>&1 || true

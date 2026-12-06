@@ -33,6 +33,9 @@ xcrun swiftc -parse-as-library -O "$HERE/update_test.swift" "$HERE/../ui/Sources
 # the Mods tab's folder outline (ui/Sources/ModTree.swift, Foundation only)
 xcrun swiftc -parse-as-library -O "$HERE/modtree_test.swift" "$HERE/../ui/Sources/ModTree.swift" -o "$OUT/modtree_test"
 "$OUT/modtree_test" | tail -1
+# the storage page's arithmetic (ui/Sources/ModStorage.swift, Foundation only): what a deletion and a prune free when mods share cache files
+xcrun swiftc -parse-as-library -O "$HERE/modstorage_test.swift" "$HERE/../ui/Sources/ModStorage.swift" -o "$OUT/modstorage_test"
+"$OUT/modstorage_test" | tail -1
 # 7z import (core/sevenzip.c on core/lzma): fixtures are made with 7zz when it is installed (brew install sevenzip)
 if command -v 7zz >/dev/null 2>&1; then
   FX="$OUT/7z-fixtures"; rm -rf "$FX" "$OUT/7z-out"; mkdir -p "$FX/src/PackA/char000301" "$OUT/7z-out"

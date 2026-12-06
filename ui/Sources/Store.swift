@@ -164,6 +164,51 @@ enum Core {
     /// stays)
     static func acceptAgreement() -> Bool { bd2ml_agreement_accept() }
 
+    /// [any thread; slow: lists every mod folder and both caches] what the mods and the cache files made from them
+    /// take on disk (API 25). nil when the core could not make the list. The preview hosts' made-up cache files when
+    /// BD2UI_PREVIEW_STORAGE asks for them (StorageSnapshot.previewCache).
+    static func storageScan() -> StorageSnapshot? {
+        guard let p = bd2ml_storage_scan() else { return nil }
+        defer { bd2ml_storage_free(p) }
+        let s = p.pointee
+        var cache: [StorageSnapshot.CacheFile] = []
+        if let files = s.cache, s.n_cache > 0 {
+            cache.reserveCapacity(Int(s.n_cache))
+            for i in 0..<Int(s.n_cache) { cache.append(StorageSnapshot.CacheFile(bytes: files[i].bytes, users: Int(files[i].users))) }
+        }
+        var mods: [String: StorageSnapshot.Mod] = [:]
+        if let list = s.mods, s.n_mods > 0 {
+            for i in 0..<Int(s.n_mods) {
+                var m = list[i]
+                let first = Int(m.cache_first), n = Int(m.cache_n)
+                var mine: [Int] = []
+                if let uses = s.uses, n > 0, first >= 0, first + n <= Int(s.n_uses) { mine = (first..<first + n).map { Int(uses[$0]) } }
+                mods[CText.string(&m.rel)] = StorageSnapshot.Mod(bytes: m.bytes, files: Int(m.files), cacheBytes: m.cache_bytes, cache: mine)
+            }
+        }
+        return StorageSnapshot.previewCache(StorageSnapshot(mods: mods, cache: cache))
+    }
+
+    /// [any thread] deletes the cache files of every mod that is not in use (API 25). A file a mod in use has too
+    /// stays. nil when the core could not read the mods folder or its list of baked pages (nothing is deleted then).
+    static func pruneUnusedCache() -> CachePruned? {
+        var r = bd2ml_cache_pruned_t()
+        guard bd2ml_cache_prune_unused(&r) else { return nil }
+        return CachePruned(pages: Int(r.pages), skeletons: Int(r.skels), bytes: r.bytes)
+    }
+
+    /// [any thread] deletes the cache files of mods whose folders were just deleted (API 25): `rels` are their
+    /// ModEntry.rel. A folder that is still there loses nothing, and a file another mod has too stays. nil as above.
+    static func dropCache(ofDeleted rels: [String]) -> CachePruned? {
+        guard !rels.isEmpty else { return CachePruned(pages: 0, skeletons: 0, bytes: 0) }
+        let cs = rels.map { strdup($0) }
+        defer { cs.forEach { free($0) } }
+        let ptrs: [UnsafePointer<CChar>?] = cs.map { $0.map { UnsafePointer($0) } }
+        var r = bd2ml_cache_pruned_t()
+        guard ptrs.withUnsafeBufferPointer({ bd2ml_cache_drop_deleted($0.baseAddress, Int32($0.count), &r) }) else { return nil }
+        return CachePruned(pages: Int(r.pages), skeletons: Int(r.skels), bytes: r.bytes)
+    }
+
     // ---- main thread only ----
 
     @MainActor static func rescan() -> Int { Int(bd2ml_rescan()) }
@@ -380,6 +425,9 @@ struct StoreChange: OptionSet {
     static let languageChoice = StoreChange(rawValue: 1 << 17)
     /// What the update check knows changed: a newer version appeared or went (UpdateCheck; Settings' rows follow).
     static let update = StoreChange(rawValue: 1 << 18)
+    /// The sizes of the mods and their caches were read again, or a deletion on the storage page started or ended
+    /// (ModStore.storage, storageScanning, storageBusy).
+    static let storage = StoreChange(rawValue: 1 << 19)
 }
 
 /// What ModStore.didImport did beyond registering the folders.
@@ -847,6 +895,7 @@ final class ModStore {
             ModStore.removeEmptyParents(of: folder, stopAt: root)
             Core.log(.mods, "\(mod.name) '\(mod.rel)': deleted (restored \(restored) asset(s))")
             rescan(silent: true)
+            dropCaches(ofDeleted: [mod.rel])
             Haptics.success()
             show(L.toastDeleted.f(mod.displayName))
         } catch {
@@ -862,6 +911,7 @@ final class ModStore {
     func delete(targets names: [String]) {
         let victims = names.flatMap { variants(of: $0) }.sorted { $0.folder.count > $1.folder.count }
         var deleted = 0
+        var gone: [String] = []
         var firstError: String?
         for mod in victims {
             guard let (folder, root) = checkedFolder(mod) else { continue }
@@ -871,6 +921,7 @@ final class ModStore {
                 ModStore.removeEmptyParents(of: folder, stopAt: root)
                 Core.log(.mods, "\(mod.name) '\(mod.rel)': deleted (restored \(restored) asset(s))")
                 deleted += 1
+                gone.append(mod.rel)
             } catch {
                 Core.log(.mods, "\(mod.name) '\(mod.rel)': delete failed: \(Core.describe(error))", level: .error)
                 if firstError == nil { firstError = error.localizedDescription }
@@ -878,12 +929,142 @@ final class ModStore {
         }
         Core.log(.mods, "edit mode: deleted \(deleted) of \(victims.count) folder(s) of \(names.count) target(s)")
         rescan(silent: true)
+        dropCaches(ofDeleted: gone)
         if let e = firstError {
             Haptics.warning()
             show(L.toastDeleteFailed.f(e))
         } else {
             Haptics.success()
             show(L.toastDeletedFolders.n(deleted))
+        }
+    }
+
+    // MARK: storage (Settings › Manage Mods Storage)
+
+    /// What the mods and their caches take on disk, as of the last scan. nil until the first one finished.
+    private(set) var storage: StorageSnapshot? { didSet { changed(.storage) } }
+    /// A scan runs.
+    private(set) var storageScanning = false { didSet { if storageScanning != oldValue { changed(.storage) } } }
+    /// Mod folders are being deleted or caches pruned for the storage page: it takes no other action meanwhile.
+    private(set) var storageBusy = false { didSet { if storageBusy != oldValue { changed(.storage) } } }
+    private var storageGeneration = 0
+    private let storageQueue = DispatchQueue(label: "bd2ml.storage", qos: .userInitiated)
+
+    /// What deleted mods left in the caches is removed as well, off the main thread (every delete of the manager ends
+    /// here: a deleted mod leaves nothing behind). The sizes are read again when a page has asked for them before.
+    private func dropCaches(ofDeleted rels: [String]) {
+        guard !rels.isEmpty else { return }
+        storageQueue.async {
+            _ = Core.dropCache(ofDeleted: rels)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let s = ModStore.shared
+                    if s.storage != nil { s.refreshStorage() }
+                }
+            }
+        }
+    }
+
+    /// Reads the sizes again, off the main thread (a walk of every mod folder and both caches). Of several scans asked
+    /// for in a row only the last one's result is kept.
+    func refreshStorage() {
+        storageGeneration += 1
+        let gen = storageGeneration
+        storageScanning = true
+        storageQueue.async {
+            let snap = Core.storageScan()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let s = ModStore.shared
+                    guard gen == s.storageGeneration else { return }
+                    if let snap = snap { s.storage = snap }
+                    s.storageScanning = false
+                }
+            }
+        }
+    }
+
+    /// Deletes mods that are not in use, after the user confirmed (the storage page: a swipe or its edit mode), with
+    /// what the loader made from them: their cache files go too, unless a remaining mod shares one. A mod in use is
+    /// never deleted here: it is left out, whatever the caller passed. The folders are removed off the main thread,
+    /// deepest first (hundreds of mods take a moment), then comes one rescan and the sizes are read again. `done`
+    /// gets the number of folders deleted, on the main thread.
+    func deleteUnused(rels: [String], done: ((Int) -> Void)? = nil) {
+        let now = Dictionary(mods.map { ($0.rel, $0) }, uniquingKeysWith: { a, _ in a })
+        let victims = Set(rels).compactMap { now[$0] }.filter { !$0.isActive }.sorted { $0.folder.count > $1.folder.count }
+        var jobs: [(mod: ModEntry, folder: URL, root: URL)] = []
+        for m in victims {
+            guard let (folder, root) = checkedFolder(m) else { continue }
+            jobs.append((m, folder, root))
+        }
+        guard !jobs.isEmpty, !storageBusy else {
+            done?(0)
+            return
+        }
+        storageBusy = true
+        storageQueue.async {
+            var gone: [String] = []
+            var firstError: String?
+            for j in jobs {
+                do {
+                    try FileManager.default.removeItem(at: j.folder)
+                    ModStore.removeEmptyParents(of: j.folder, stopAt: j.root)
+                    Core.log(.mods, "\(j.mod.name) '\(j.mod.rel)': deleted (it was not in use)")
+                    gone.append(j.mod.rel)
+                } catch {
+                    Core.log(.mods, "\(j.mod.name) '\(j.mod.rel)': delete failed: \(Core.describe(error))", level: .error)
+                    if firstError == nil { firstError = error.localizedDescription }
+                }
+            }
+            let pruned = Core.dropCache(ofDeleted: gone)   // what the deleted folders left in the caches
+            let total = jobs.count, deleted = gone.count
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let s = ModStore.shared
+                    let cache = pruned.map { "\($0.files) cache file(s) of theirs removed, " + String(format: "%.1f MiB", Double($0.bytes) / 1_048_576) } ?? "their cache files could not be removed"
+                    Core.log(.mods, "storage: deleted \(deleted) of \(total) mod folder(s) that were not in use; \(cache)")
+                    s.storageBusy = false
+                    s.rescan(silent: true)
+                    s.refreshStorage()
+                    if let e = firstError {
+                        Haptics.warning()
+                        s.show(L.toastDeleteFailed.f(e))
+                    } else {
+                        Haptics.success()
+                        s.show(L.toastDeletedFolders.n(deleted))
+                    }
+                    done?(deleted)
+                }
+            }
+        }
+    }
+
+    /// Deletes the cache files of every mod that is not in use, and what deleted mods left, after the user confirmed.
+    /// No mod file is touched and no mod in use loses anything. A mod pruned here is baked again when it is next used.
+    /// `done` gets what was deleted, nil when the core could not do it, on the main thread.
+    func pruneUnusedCaches(done: ((CachePruned?) -> Void)? = nil) {
+        guard !storageBusy else {
+            done?(nil)
+            return
+        }
+        storageBusy = true
+        storageQueue.async {
+            let pruned = Core.pruneUnusedCache()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let s = ModStore.shared
+                    s.storageBusy = false
+                    s.refreshStorage()
+                    if let p = pruned {
+                        Haptics.success()
+                        s.show(p.files > 0 ? L.toastCachePruned.f(ByteCountFormatter.string(fromByteCount: p.bytes, countStyle: .file)) : L.toastCacheNothing.s)
+                    } else {
+                        Haptics.warning()
+                        s.show(L.toastCachePruneFailed.s)
+                    }
+                    done?(pruned)
+                }
+            }
         }
     }
 

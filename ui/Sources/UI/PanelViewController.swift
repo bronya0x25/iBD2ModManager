@@ -22,7 +22,9 @@
 // (`settings.log#mods`, `settings.log#all`; the older `log`, `log#mods` mean the same); `mods#edit` is the Mods tab in
 // edit mode (its Types view) with its first two rows picked; `mods#folders` is the Mods tab's Folders view with the
 // folders the page remembers open, `mods#folders-open` the same with every folder open (neither route changes the
-// remembered view or folders, and any other route to the tab shows the remembered view again); `settings.update` is
+// remembered view or folders, and any other route to the tab shows the remembered view again); `settings.storage` is
+// Manage Mods Storage and `settings.storage#edit` the page in edit mode with its first three mods not in use picked (any
+// other route to the page leaves edit mode); `settings.update` is
 // Settings with the update sheet over it (when a newer
 // version is known, e.g. with BD2UI_PREVIEW_UPDATE=sample; any other route dismisses the sheet). While a host drives
 // the panel this way the update sheet does not show by itself. The UI only reads the key; a value already present when
@@ -251,6 +253,17 @@ final class PanelViewController: UIViewController, UITabBarControllerDelegate {
                     if !s.isEmpty { mods.scrollToSection(s) }
                 }
             }
+        } else if parts.count > 1, parts[1] == "storage", let storage = nav.topViewController as? StorageViewController {
+            // Manage Mods Storage's edit mode; any other route to the page leaves it (and scrolls)
+            let s = section ?? ""
+            DispatchQueue.main.async {
+                if s == "edit" {
+                    storage.previewEditMode(picking: 3)
+                } else {
+                    storage.endPreview()
+                    if !s.isEmpty { storage.scrollToSection(s) }
+                }
+            }
         } else if let s = section, !s.isEmpty {
             if parts.count > 1, parts[1] == "log", let log = nav.topViewController as? LogViewController {
                 log.showArea(s == "all" ? nil : s)
@@ -270,6 +283,9 @@ final class PanelViewController: UIViewController, UITabBarControllerDelegate {
         case "agreement": return AgreementViewController()
         case "import": return ImportViewController()
         case "duplicates": return DuplicatesViewController(check: true)
+        case "storage":
+            if ModStore.shared.mods.isEmpty { ModStore.shared.rescan(silent: true) }   // its edit mode picks from the mods
+            return StorageViewController()
         case "detail":   // the detail page of the first mod with Spine files (else the first mod): the live preview's placeholder
             if ModStore.shared.mods.isEmpty { ModStore.shared.rescan(silent: true) }   // a route as the panel's first page comes before its rescan
             let mods = ModStore.shared.mods

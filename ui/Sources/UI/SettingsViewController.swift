@@ -1,4 +1,4 @@
-// SettingsViewController.swift — the Settings tab, top to bottom (no pull-to-refresh: Rescan has its own row):
+// SettingsViewController.swift — the Settings tab, top to bottom (no pull-to-refresh: the Mods tab's rescans):
 //   Mod Manager  one header over several sections, each caption right under the rows it is about: Version (the manager
 //                and its loader are one dylib with one number; the core's loader version is added only if it ever
 //                differs; its trailing button checks for updates now, UpdateCheck.checkNow, a spinner in its place
@@ -9,7 +9,8 @@
 //                PlayCover, the Files app on iPhone / iPad), Status
 //                (bd2ml_health headline + footprint; tap → Diagnostics with bd2ml_status_detail), Logs (the log page,
 //                LogViewController) and Export Diagnostics
-//                (a fresh memory census first, then the zip: DiagnosticsExport); Rescan; Pause Mods (kept across launches); then one
+//                (a fresh memory census first, then the zip: DiagnosticsExport); Manage Mods Storage (the size of the mods
+//                and their caches once read, StorageViewController); Pause Mods (kept across launches); then one
 //                section per extension page that is not a tab of its own (ExtensionPages), without a caption.
 //   Memory       one group, nothing to set (the memory limit and the cache budget are always automatic, API 21): the
 //                timeline (MemoryTimeline.swift: the game's and the mods' memory stacked, the usable limit, the memory
@@ -57,7 +58,8 @@ final class SettingsViewController: FormViewController {
             guard let self = self else { return }
             if c.contains(.panel), !self.store.panelVisible { self.stopRecording() }
             guard self.isOnScreen,
-                  !c.intersection([.status, .mods, .extensions, .characters, .characterSync, .memory, .languageChoice, .update]).isEmpty
+                  !c.intersection([.status, .mods, .extensions, .characters, .characterSync, .memory, .languageChoice, .update,
+                                   .storage]).isEmpty
             else { return }
             self.reload()
         }
@@ -67,6 +69,8 @@ final class SettingsViewController: FormViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         store.refresh()
+        // Manage Mods Storage shows the total once the sizes were read: read them once, not on every visit
+        if store.storage == nil && !store.storageScanning { store.refreshStorage() }
         reload()
     }
 
@@ -144,13 +148,13 @@ final class SettingsViewController: FormViewController {
         logs.accessory = .disclosure
         logs.action = { [weak self] in self?.push(LogViewController()) }
 
-        var rescan = FormRow(id: "rescan", title: L.rescanModsFolder.s)
-        rescan.symbol = "arrow.clockwise"
-        rescan.tile = .systemBlue
-        rescan.action = {
-            ThumbnailLoader.shared.invalidate()
-            ModStore.shared.rescan()
-        }
+        // what the mods and their caches take, once the first scan of them finished (StorageViewController)
+        var storage = FormRow(id: "storage", title: L.manageModsStorage.s, style: .value)
+        storage.value = store.storage.map { ByteCountFormatter.string(fromByteCount: $0.modsBytes + $0.cacheBytes, countStyle: .file) }
+        storage.symbol = "externaldrive.fill"
+        storage.tile = .systemGray
+        storage.accessory = .disclosure
+        storage.action = { [weak self] in self?.push(StorageViewController()) }
 
         var pause = FormRow(id: "pause", title: L.pauseMods.s)
         pause.symbol = "pause.fill"
@@ -183,7 +187,7 @@ final class SettingsViewController: FormViewController {
                                   rows: [version] + (update.map { [$0] } ?? []) + [lang, modsFolderRow(), status, logs, export])
         manager.headerKeepsCase = true
         return [manager,
-                FormSection(id: "rescan", footer: L.rescanFooter.s, rows: [rescan]),
+                FormSection(id: "storage", rows: [storage]),
                 FormSection(id: "pause", rows: [pause])] + extensions
     }
 

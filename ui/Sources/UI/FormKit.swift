@@ -130,6 +130,9 @@ struct FormRow {
     /// (pointing forward), true = open (pointing down), nil = none. Needs an `indent` of 1 or more.
     var disclosure: Bool? = nil
     var enabled = true
+    /// A translucent colour laid over the row's background (its highlight and selection still show); nil = none.
+    /// Give every row the same colour object, so an unchanged row keeps its signature.
+    var background: UIColor? = nil
     /// Can be picked in the page's multi-select mode (FormViewController.setMultiSelect, e.g. the Mods tab's Edit).
     var selectable = false
     var action: (@MainActor () -> Void)? = nil
@@ -159,7 +162,7 @@ struct FormRow {
         h.combine(titleFont?.hashValue); h.combine(valueColor?.hashValue); h.combine(thumbTap == nil)
         h.combine(image.map { ObjectIdentifier($0) }); h.combine(imageSide)
         h.combine(content == nil); h.combine(contentSignature); h.combine(indent); h.combine(disclosure)
-        h.combine(attributedValue)
+        h.combine(background.map { ObjectIdentifier($0) }); h.combine(attributedValue)
         return h.finalize()
     }
 }
@@ -240,6 +243,8 @@ final class FormCell: UITableViewCell {
     private var disclosureView: UIImageView?
     /// The row and open state the chevron last showed: it turns (animated) only when the same row opens or closes.
     private var disclosureShown: (id: String, open: Bool)?
+    /// FormRow.background: made the first time the cell shows such a row, hidden for the others.
+    private var tintView: UIView?
     /// Performs the row's current action (set by the controller; looked up by id at activation time).
     var activate: (@MainActor (String) -> Bool)?
     private lazy var axRow = RowAccessibilityElement(accessibilityContainer: self)
@@ -384,6 +389,14 @@ final class FormCell: UITableViewCell {
             setNeedsLayout()
         }
         configureDisclosure(row)
+        if let bg = row.background {
+            let v = tintView ?? makeTintView()
+            v.backgroundColor = bg
+            v.isHidden = false
+            setNeedsLayout()
+        } else {
+            tintView?.isHidden = true
+        }
 
         // accessories
         accessoryView = nil
@@ -514,6 +527,18 @@ final class FormCell: UITableViewCell {
         super.layoutSubviews()
         axRow.accessibilityFrameInContainerSpace = bounds
         layoutDisclosure()
+        if let v = tintView, !v.isHidden {
+            v.frame = bounds
+            insertSubview(v, belowSubview: contentView)   // over the cell's background (and its highlight), under the content
+        }
+    }
+
+    private func makeTintView() -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        insertSubview(v, belowSubview: contentView)
+        tintView = v
+        return v
     }
 
     // ---- outline disclosure ----

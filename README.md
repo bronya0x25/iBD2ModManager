@@ -95,7 +95,7 @@ In the manager, under Mods tab: tap **+** in the top-right corner.
 > To bring over the mods you already have, zip your mods folder, send it to your iPhone, unpack it in Files and choose it there.
 
 ### #2: Without launching the game
-From the Files app or Finder: open a mod archive with Brown Dust 2, or copy mod folders directly into the game's `mods/` folder (Settings › Mods Folder opens it). The manager picks them up when you reopen it or tap Rescan.
+From the Files app or Finder: open a mod archive with Brown Dust 2, or copy mod folders directly into the game's `mods/` folder (Settings › Mods Folder opens it). The manager picks them up when you reopen it or pull down to refresh on the Mods tab.
 
 <p align="center">
   <img src="assets/files-on-my-iphone.png" alt="Files, On My iPhone: open BrownDust II" height="230">

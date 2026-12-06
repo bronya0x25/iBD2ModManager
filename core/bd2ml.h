@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define BD2ML_API_VERSION 24
+#define BD2ML_API_VERSION 25
 
 // ---- paths (all inside the game's sandbox container; created on first use) -------------------------------
 // <HOME>/Documents                        base folder (0.5.1: the app's Documents folder itself, no sub-folder)
@@ -431,6 +431,41 @@ bool bd2ml_agreement_accept(void);    // [any thread] keep the acceptance and re
 typedef void (*bd2ml_char_page_fn)(const char *costume_id, void *ctx);
 bool bd2ml_char_page_costume(char *id, size_t cap);                  // [any thread] true + the id while the page is on screen (cap >= 7)
 void bd2ml_char_page_set_callback(bd2ml_char_page_fn fn, void *ctx);   // [any thread] NULL clears
+
+// ---- storage (API 25, 0.9.0) ----
+// What the mods take on disk, and the caches the loader made from them: the baked pages (cache/tex) and the converted
+// skeletons (cache/skel). The caches' own records say which mod a cache file was made from. Two mods with the same
+// page share one baked file, so a file can have several users, and deleting a mod frees only the files no other mod
+// uses. A cache file without a user is what a deleted mod left, or one the records do not cover yet.
+typedef struct {
+    char rel[512];           // the mod (bd2ml_mod_t.rel)
+    long long bytes;         // the regular files below its folder (links are not followed)
+    int files;
+    long long cache_bytes;   // the cache files made from its files. A file it shares with another mod counts in both.
+    int cache_first, cache_n;   // which ones: bd2ml_storage_t.uses[cache_first .. cache_first + cache_n) are indices into .cache
+} bd2ml_mod_storage_t;
+typedef struct { long long bytes; int kind, users; } bd2ml_cache_file_t;   // kind 0 a baked page, 1 a converted skeleton; users: the mods it was made from
+typedef struct {
+    bd2ml_mod_storage_t *mods; int n_mods;   // every registered mod, in the order of bd2ml_list_mods at that moment
+    bd2ml_cache_file_t *cache; int n_cache;  // every file of the two caches
+    int *uses; int n_uses;
+} bd2ml_storage_t;
+// [any thread; slow: lists every mod folder and both caches] NULL when memory runs out. Free with bd2ml_storage_free.
+// Nothing is kept: a later scan reads the disk again.
+bd2ml_storage_t *bd2ml_storage_scan(void);
+void bd2ml_storage_free(bd2ml_storage_t *s);
+// Deleting cache files by whose they are. Only files the records attribute to the mods in question are deleted, and a
+// baked page another mod still has stays. So a mod in use never loses a file, and neither does a mod that was moved
+// by hand and is not listed under its new path yet. What is left over in the caches for other reasons goes with the
+// bake's own sweep, as before. `out` may be NULL. False when the mods folder or the records cannot be read (nothing
+// is deleted then).
+typedef struct { int pages, skels; long long bytes; } bd2ml_cache_pruned_t;   // baked pages and converted skeletons deleted, and their bytes
+// [any thread] the cache files of every mod that is not in use (switched off, or behind another mod of the same
+// target). Such a mod is baked again when it is next used.
+bool bd2ml_cache_prune_unused(bd2ml_cache_pruned_t *out);
+// [any thread] the cache files of mods whose folders were just deleted: `rels` are their keys (bd2ml_mod_t.rel, the
+// folder's path below mods/). A rel whose folder is still there is left out.
+bool bd2ml_cache_drop_deleted(const char *const *rels, int n, bd2ml_cache_pruned_t *out);
 
 #if __has_include("private/ext.h")   // optional extension, not in this repository
 #include "private/ext.h"

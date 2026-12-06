@@ -130,6 +130,53 @@ void bd2_tc_note(const char *base, const char *png, const struct stat *st, const
 void bd2_tc_reset(void) { pthread_mutex_lock(&g_mu); tc_clear(); pthread_mutex_unlock(&g_mu); }
 
 static int tc_cmp_name(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+static bool tc_current(const char *base, const tc_entry_t *e) {   // under g_mu: the PNG is still the file the line was made for
+    char abs[1600]; struct stat st; tc_abs(base, e->rel, abs, sizeof abs);
+    return !stat(abs, &st) && (long long)st.st_size == e->size && (long long)st.st_mtime == e->mtime;
+}
+bool bd2_tc_each(const char *base, bd2_tc_each_fn fn, void *ctx) {
+    pthread_mutex_lock(&g_mu);
+    bool ok = tc_load(base);
+    if (ok) for (int i = 0; i < g_n; i++) if (tc_current(base, &g_e[i])) fn(g_e[i].rel, g_e[i].name, ctx);
+    pthread_mutex_unlock(&g_mu);
+    return ok;
+}
+static int tc_cmp_name33(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+bool bd2_tc_prune(const char *base, bd2_tc_drop_fn drop, void *ctx, bd2_tc_sweep_t *out) {
+    bd2_tc_sweep_t r = {0};
+    char mods[1300], abs[1600];
+    snprintf(mods, sizeof mods, "%s/mods", base);
+    DIR *md = opendir(mods); if (!md) { if (out) *out = r; return false; }   // the mods folder unreadable: decide nothing
+    closedir(md);
+    pthread_mutex_lock(&g_mu);
+    if (!tc_load(base)) { pthread_mutex_unlock(&g_mu); if (out) *out = r; return false; }
+    char (*gone)[33] = NULL; int n_gone = 0, cap = 0;
+    for (int i = 0; i < g_n; ) {
+        if (!drop(g_e[i].rel, tc_current(base, &g_e[i]), ctx)) { i++; continue; }
+        if (n_gone == cap) { int c = cap ? cap * 2 : 256; void *g = realloc(gone, (size_t)c * sizeof *gone); if (!g) break; gone = g; cap = c; }   // no memory: what is left stays
+        memcpy(gone[n_gone++], g_e[i].name, 33);
+        free(g_e[i].rel); g_e[i] = g_e[--g_n]; r.forgotten++;
+    }
+    if (r.forgotten || g_lines > g_n) tc_rewrite(base);
+    const char **live = g_n ? malloc((size_t)g_n * sizeof *live) : NULL;
+    if (g_n && !live) { free(gone); pthread_mutex_unlock(&g_mu); if (out) *out = r; return false; }   // the files stay, the sweep takes them later
+    for (int i = 0; i < g_n; i++) live[i] = g_e[i].name;
+    qsort(live, (size_t)g_n, sizeof *live, tc_cmp_name);
+    if (n_gone) qsort(gone, (size_t)n_gone, sizeof *gone, tc_cmp_name33);
+    for (int i = 0; i < n_gone; i++) {
+        if (i && !strcmp(gone[i], gone[i - 1])) continue;                       // named by two forgotten lines
+        const char *key = gone[i];
+        if (g_n && bsearch(&key, live, (size_t)g_n, sizeof *live, tc_cmp_name)) { r.kept++; continue; }   // a remaining line names the same page
+        bd2_tc_file(base, gone[i], abs, sizeof abs);
+        struct stat st;
+        if (lstat(abs, &st) || !S_ISREG(st.st_mode)) continue;                  // never written, or gone already
+        if (unlink(abs) == 0) { r.removed++; r.removed_bytes += (size_t)st.st_size; }
+    }
+    free(live); free(gone);
+    pthread_mutex_unlock(&g_mu);
+    if (out) *out = r;
+    return true;
+}
 static bool tc_read_key(const char *path, char name[33]) {
     FILE *f = fopen(path, "rb"); if (!f) return false;
     bool ok = false;

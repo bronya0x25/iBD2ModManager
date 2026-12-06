@@ -695,8 +695,8 @@ static int skel_convert(const unsigned char *src, size_t n, bool is_json, skel_n
 // the Spine the binary is in (0.8.1); the header repeats them, so a stale entry is never used and the sweep can drop
 // it. skel_size 0 = an entry that says the file cannot be converted (rc 1 broken, 2 unsupported): the bake does not
 // parse it again.
-typedef struct { char magic[8]; uint32_t hdr_len, path_len; int64_t json_size, json_mtime; uint32_t skel_size, rc, target, restated; } skelhdr_t;   // "BD2SKEL3", the file's path inside Documents, then the binary
-#define SKEL_MAGIC "BD2SKEL3"   // 0.8.1 (BD2SKEL2: no target Spine; BD2SKEL1: absolute paths; the sweep drops those entries)
+typedef bd2_skelhdr_t skelhdr_t;   // core/texcache.h: "BD2SKEL3", the file's path inside Documents, then the binary
+#define SKEL_MAGIC BD2_SKEL_MAGIC
 static void skel_cache_path(const char *json, const struct stat *st, int target, char *out, size_t cap) {
     char rel[1300]; bd2_tc_rel(bd2ml_base_dir(), json, rel, sizeof rel);
     char key[1500]; int n = snprintf(key, sizeof key, "%lld %lld %s %d", (long long)st->st_size, (long long)st->st_mtime, rel, target);

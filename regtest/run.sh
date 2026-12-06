@@ -7,9 +7,9 @@
 # BD2_RAR_ENCRYPTED=/path/to/password-protected.rar, runs the RAR test. Both are skipped otherwise.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); CORE="$HERE/../core"; OUT=${TMPDIR:-/tmp}/bd2ml-regtest; mkdir -p "$OUT"
-clang -O1 -Wall -I"$CORE" "$HERE/harness2.c" "$CORE/registry.c" "$CORE/state.c" "$CORE/modfile.c" "$CORE/api.c" -framework Foundation -lsqlite3 -lz -o "$OUT/harness2"
+clang -O1 -Wall -I"$CORE" "$HERE/harness2.c" "$CORE/registry.c" "$CORE/state.c" "$CORE/modfile.c" "$CORE/api.c" "$CORE/storage.c" "$CORE/texcache.c" -framework Foundation -lsqlite3 -lz -o "$OUT/harness2"
 clang -O1 -Wall -I"$CORE" "$HERE/state_test.c" "$CORE/state.c" "$CORE/modfile.c" -lsqlite3 -o "$OUT/state_test"
-clang -O1 -Wall -I"$CORE" "$HERE/log_test.c" "$CORE/registry.c" "$CORE/state.c" "$CORE/modfile.c" "$CORE/api.c" -framework Foundation -lsqlite3 -lz -o "$OUT/log_test"
+clang -O1 -Wall -I"$CORE" "$HERE/log_test.c" "$CORE/registry.c" "$CORE/state.c" "$CORE/modfile.c" "$CORE/api.c" "$CORE/storage.c" "$CORE/texcache.c" -framework Foundation -lsqlite3 -lz -o "$OUT/log_test"
 rm -rf "$OUT/home1" "$OUT/home2" "$OUT/home3"
 HOME="$OUT/home1" "$OUT/harness2"
 HOME="$OUT/home1" "$OUT/harness2" moved   # the same HOME again, as the next launch: folders moved meanwhile keep their switch
@@ -18,6 +18,9 @@ HOME="$OUT/home3" "$OUT/log_test"
 # the baked-page cache's memo and sweep (core/texcache.c: deleted mods' pages go, shared and switched-off ones stay)
 clang -O1 -Wall -I"$CORE" "$HERE/texcache_test.c" "$CORE/texcache.c" -o "$OUT/texcache_test"
 "$OUT/texcache_test" "$OUT/texcache"
+# what each mod and its cache files take, and the pruning of the caches by mod (core/storage.c with core/texcache.c)
+clang -O1 -Wall -I"$CORE" "$HERE/storage_test.c" "$CORE/storage.c" "$CORE/texcache.c" -o "$OUT/storage_test"
+"$OUT/storage_test" "$OUT/storage"
 # the adaptive memory limit (core/memlimit.c: cuts, cooldown, growth back)
 clang -O1 -Wall -I"$CORE" "$HERE/memlimit_test.c" "$CORE/memlimit.c" -o "$OUT/memlimit_test"
 "$OUT/memlimit_test"

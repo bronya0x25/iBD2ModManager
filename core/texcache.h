@@ -16,6 +16,7 @@
 #define BD2_TEXCACHE_H
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -44,4 +45,26 @@ TEXCACHE_API void bd2_tc_note(const char *base, const char *png, const struct st
 TEXCACHE_API bool bd2_tc_sweep(const char *base, time_t older_than, bd2_tc_sweep_t *out);
 // Drops the in-memory memo (tests: the next call loads it from disk again).
 TEXCACHE_API void bd2_tc_reset(void);
+
+// ---- by mod (0.9.0, core/storage.c): which baked page belongs to which PNG, and pruning by it ----
+// Calls `fn` for every memo line whose PNG is still the file the line was made for (same size and mtime): the PNG's
+// path inside the base folder and its page's name. False when the memo cannot be read. Thread-safe. `fn` runs under
+// the memo's lock and must not call into this file.
+typedef void (*bd2_tc_each_fn)(const char *rel, const char *name, void *ctx);
+TEXCACHE_API bool bd2_tc_each(const char *base, bd2_tc_each_fn fn, void *ctx);
+// Forgets the memo lines `drop` names (it gets the PNG's path inside the base folder and whether the PNG is still the
+// file the line was made for), then deletes the .tex files those lines named, unless a remaining line names the same
+// file: two mods with the same page share one, and a line whose PNG is gone may be that of a mod that was only moved,
+// whose page the next pass finds again under its new path. So nothing is forgotten here but what `drop` asks for, and
+// a file the memo never knew is not touched either: the sweep decides about those. `out`: forgotten lines, removed
+// files and their bytes, and in `kept` the files a remaining line still names. False when the mods folder or the memo
+// cannot be read (nothing deleted). Thread-safe; `drop` runs under the memo's lock like `fn` above.
+typedef bool (*bd2_tc_drop_fn)(const char *rel, bool current, void *ctx);
+TEXCACHE_API bool bd2_tc_prune(const char *base, bd2_tc_drop_fn drop, void *ctx, bd2_tc_sweep_t *out);
+
+// The header of an entry of the skeleton cache, cache/skel/<key>.skel: this struct, the skeleton file's path inside the
+// base folder (path_len bytes), then the binary. core/bd2modloader.c writes, reads and sweeps the entries (see "the
+// skeleton cache" there), core/storage.c lists and prunes them by the path.
+typedef struct { char magic[8]; uint32_t hdr_len, path_len; int64_t json_size, json_mtime; uint32_t skel_size, rc, target, restated; } bd2_skelhdr_t;
+#define BD2_SKEL_MAGIC "BD2SKEL3"   // 0.8.1 (BD2SKEL2: no target Spine; BD2SKEL1: absolute paths; the sweep drops those entries)
 #endif

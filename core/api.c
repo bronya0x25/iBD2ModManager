@@ -1,6 +1,7 @@
 // api.c — paths, log, lock, status, UI-ready callback and the small switches of the public API (bd2ml.h).
 // Nothing in here touches IL2CPP; the Unity side lives in bd2modloader.c.
 #include "internal.h"
+#include "storage.h"
 #include <stdio.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -668,6 +669,45 @@ void bd2ml_characters_set_callback(bd2ml_characters_fn fn, void *ctx) { bd2_char
 // ---------------------------------------------------------------- the game's character page (API 23) ----
 bool bd2ml_char_page_costume(char *id, size_t cap) { return bd2_char_page_costume(id, cap); }
 void bd2ml_char_page_set_callback(bd2ml_char_page_fn fn, void *ctx) { bd2_char_page_set_callback(fn, ctx); }
+
+// ---- storage (API 25): the registry's mods handed to core/storage.c ----
+// The mods as storage.c takes them. *list_out holds the strings and is freed by the caller. -1 when memory runs out.
+static int storage_mods(bd2ml_mod_t **list_out, bd2_stor_mod_t **mods_out) {
+    *list_out = NULL; *mods_out = NULL;
+    int n = bd2ml_list_mods(NULL, 0); if (n <= 0) return 0;
+    bd2ml_mod_t *list = calloc((size_t)n, sizeof *list); bd2_stor_mod_t *mods = calloc((size_t)n, sizeof *mods);
+    if (!list || !mods) { free(list); free(mods); return -1; }
+    int got = bd2ml_list_mods(list, n); if (got < n) n = got;   // the registry shrank in between
+    for (int i = 0; i < n; i++) { mods[i].rel = list[i].rel; mods[i].folder = list[i].folder; mods[i].in_use = list[i].enabled && !list[i].conflict; }
+    *list_out = list; *mods_out = mods;
+    return n;
+}
+bd2ml_storage_t *bd2ml_storage_scan(void) {
+    bd2ml_mod_t *list; bd2_stor_mod_t *mods; int n = storage_mods(&list, &mods);
+    bd2ml_storage_t *s = n < 0 ? NULL : bd2_storage_scan(bd2ml_base_dir(), mods, n);
+    free(list); free(mods);
+    return s;
+}
+bool bd2ml_cache_prune_unused(bd2ml_cache_pruned_t *out) {
+    bd2ml_cache_pruned_t r = {0}; if (out) *out = r;
+    bd2ml_mod_t *list; bd2_stor_mod_t *mods; int n = storage_mods(&list, &mods);
+    bool ok = n >= 0 && bd2_storage_prune_unused(bd2ml_base_dir(), mods, n, &r);
+    free(list); free(mods);
+    if (!ok) LOGW(TEX, "cache: nothing removed for the mods that are not in use (the mods folder or the list of baked pages cannot be read)");
+    else if (r.pages || r.skels) LOG(TEX, "cache: removed %d baked page(s) and %d converted skeleton(s) of mods that are not in use, %.1f MiB", r.pages, r.skels, (double)r.bytes / 1048576.0);
+    else LOG(TEX, "cache: the mods that are not in use have no cache files to remove");
+    if (out) *out = r;
+    return ok;
+}
+bool bd2ml_cache_drop_deleted(const char *const *rels, int n, bd2ml_cache_pruned_t *out) {
+    bd2ml_cache_pruned_t r = {0}; if (out) *out = r;
+    if (n <= 0 || !rels) return true;
+    bool ok = bd2_storage_drop_deleted(bd2ml_base_dir(), rels, n, &r);
+    if (!ok) LOGW(TEX, "cache: nothing removed for %d deleted mod(s) (the mods folder or the list of baked pages cannot be read)", n);
+    else if (r.pages || r.skels) LOG(TEX, "cache: removed %d baked page(s) and %d converted skeleton(s) of %d deleted mod(s), %.1f MiB", r.pages, r.skels, n, (double)r.bytes / 1048576.0);
+    if (out) *out = r;
+    return ok;
+}
 
 #ifdef BD2_EXT
 #include "private/ext_api.inc"

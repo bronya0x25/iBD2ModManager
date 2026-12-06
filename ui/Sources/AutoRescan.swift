@@ -25,8 +25,9 @@
 // and whenever the store's registry copy changes (ModStore `.mods`), so mods imported, deleted or renamed from the
 // panel are not reported again at the next launch. Without a remembered list (first launch with this version, or an
 // unreadable value) only the mods unpacked from archives are reported. Swift String equality is canonical, so the NFC
-// and NFD spellings of a folder name are the same mod. A change shows one toast: "2 new mods: A, B", "1 mod removed:
-// C", "Mods: 2 added, 1 removed", prefixed with "2 archives unpacked, " and followed by a line "1 archive could not be
+// and NFD spellings of a folder name are the same mod. A mod folder that is gone from one path and new at another
+// under the same name was moved (sorted into a folder): it counts as neither. A change shows one toast: "2 new mods:
+// A, B", "1 mod removed: C", "Mods: 2 added, 1 removed", "12 mods moved", prefixed with "2 archives unpacked, " and followed by a line "1 archive could not be
 // imported: X.7z" when archives were handled (names are folder or file names, three at most, long ones cut); no change
 // shows nothing. Every automatic rescan writes one "auto-rescan:" line to the log, the unpacking "auto-unpack:" lines.
 import Foundation
@@ -128,21 +129,22 @@ final class ModWatch {
                         quietIfUnchanged: Bool = false) {
         let old = Set(before)
         let new = Set(after)
-        let added = after.filter { !old.contains($0) }
-        let removed = before.filter { !new.contains($0) }
+        var added = after.filter { !old.contains($0) }
+        var removed = before.filter { !new.contains($0) }
+        let moved = Self.takeMoved(added: &added, removed: &removed)
         let unpacked = archives?.unpacked ?? []
         let failed = archives?.importFailures ?? []
-        guard !added.isEmpty || !removed.isEmpty || !unpacked.isEmpty || !failed.isEmpty else {
+        guard !added.isEmpty || !removed.isEmpty || moved > 0 || !unpacked.isEmpty || !failed.isEmpty else {
             // only the launch says so: the light rescans at every activation would repeat it all session
             if !quietIfUnchanged && when == "launch" {
                 Core.log(.mods, "auto-rescan (launch): same \(after.count) mod(s) as the last session (rescan \(lastRescanMs) ms)")
             }
             return
         }
-        Core.log(.mods, "auto-rescan (\(when)): \(added.count) added, \(removed.count) removed"
+        Core.log(.mods, "auto-rescan (\(when)): \(added.count) added, \(removed.count) removed" + (moved > 0 ? ", \(moved) moved" : "")
                  + (archives == nil ? "" : ", \(unpacked.count) archive(s) unpacked, \(failed.count) not imported")
                  + Self.logList("added", added) + Self.logList("removed", removed))
-        var text = Self.summary(added: added, removed: removed, unpacked: unpacked.count, failed: failed.map { $0.name })
+        var text = Self.summary(added: added, removed: removed, moved: moved, unpacked: unpacked.count, failed: failed.map { $0.name })
         var extra: [String] = []
         if let a = archives, !a.skipped.isEmpty { extra.append(L.dupSkipped.n(a.skipped.count, ModImporter.names(a.skipped))) }
         if let t = archives?.outcome.switchedText { extra.append(t) }
@@ -164,12 +166,38 @@ final class ModWatch {
         return L.toastModsChanged.f("\(added.count)", "\(removed.count)")
     }
 
-    /// "2 archives unpacked, 3 new mods: A, B, C" + "\n1 archive could not be imported: X.7z" (each part only when
-    /// it applies).
-    nonisolated static func summary(added: [String], removed: [String], unpacked: Int, failed: [String]) -> String {
+    /// A mod folder that was sorted into another folder keeps its name: it is taken out of both lists and counted as
+    /// moved, not reported as one new mod and one removed (the core keeps its switch the same way, by what is in the
+    /// folder: registry.c). Folders of one name are paired off one for one.
+    nonisolated static func takeMoved(added: inout [String], removed: inout [String]) -> Int {
+        guard !added.isEmpty, !removed.isEmpty else { return 0 }
+        func last(_ r: String) -> String { (r as NSString).lastPathComponent }
+        var gone: [String: Int] = [:]
+        for r in removed { gone[last(r), default: 0] += 1 }
+        var arrived: [String: Int] = [:]
+        added = added.filter { a in
+            guard let n = gone[last(a)], n > 0 else { return true }
+            gone[last(a)] = n - 1
+            arrived[last(a), default: 0] += 1
+            return false
+        }
+        var moved = 0
+        removed = removed.filter { r in
+            guard let n = arrived[last(r)], n > 0 else { return true }
+            arrived[last(r)] = n - 1
+            moved += 1
+            return false
+        }
+        return moved
+    }
+
+    /// "2 archives unpacked, 3 new mods: A, B, C, 4 mods moved" + "\n1 archive could not be imported: X.7z" (each part
+    /// only when it applies).
+    nonisolated static func summary(added: [String], removed: [String], moved: Int = 0, unpacked: Int, failed: [String]) -> String {
         var first: [String] = []
         if unpacked > 0 { first.append(L.toastArchivesUnpacked.n(unpacked)) }
         if !added.isEmpty || !removed.isEmpty { first.append(summary(added: added, removed: removed)) }
+        if moved > 0 { first.append(L.toastModsMoved.n(moved)) }
         var lines: [String] = []
         if !first.isEmpty { lines.append(first.joined(separator: L.toastJoin.s)) }
         if !failed.isEmpty { lines.append(L.toastArchivesFailed.n(failed.count, names(failed))) }

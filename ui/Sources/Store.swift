@@ -15,8 +15,8 @@
 // rescan, an import that finishes after the panel was closed) are seen either way.
 //
 // After every rescan two background passes run on the utility queue, each publishing only its newest result: the
-// per-mod file checks (`issues`, reads atlas files) and the "Unable to Load" list of the mods folder's top level
-// (`unusable`, ModsFolderScan: listings and stats only). After every rescan the content hashes of changed mods are
+// per-mod file checks (`issues`, reads atlas files) and the "Unable to Load" list of the mods folder (`unusable`,
+// ModsFolderScan: listings and stats only). After every rescan the content hashes of changed mods are
 // recomputed (ModHashes, its own utility queue) and the import history drops entries of removed mods (ImportHistory).
 // When the last running import ends, ModWatch checks mods/ for archives to unpack (ArchiveSweep, ModsFolder.swift).
 //
@@ -453,8 +453,8 @@ final class ModStore {
     private(set) var statusDetail = "" { didSet { changed(.detail) } }
     /// File problems per mod folder (missing atlas / textures / skeleton), refreshed on every rescan.
     private(set) var issues: [String: [String]] = [:] { didSet { problemCache = nil; changed(.issues) } }
-    /// Files and folders directly in mods/ that the loader cannot use (Mods tab, "Unable to Load"), refreshed on
-    /// every rescan.
+    /// What the loader cannot use in mods/ (Mods tab, "Unable to Load"): files directly in it and folders without a
+    /// mod at any depth, each named by its path below mods/. Refreshed on every rescan.
     private(set) var unusable: [UnusableItem] = [] { didSet { changed(.unusable) } }
     private(set) var lastRefresh = Date.distantPast
     /// False while the panel is hidden.
@@ -935,13 +935,19 @@ final class ModStore {
         Core.listMods().first { $0.rel == r }?.rel
     }
 
-    /// Deletes one entry of the "Unable to Load" list (a file or folder directly in mods/) after the user confirmed,
-    /// then rescans. Refuses anything that is not a direct, non-hidden child of mods/ or that owns a registered mod.
+    /// Deletes one entry of the "Unable to Load" list after the user confirmed, then rescans: a file directly in mods/,
+    /// or a folder below it that holds no mod, named by its path below mods/. Refuses anything else: a path with a
+    /// hidden, empty or dotted component, a folder that is or holds a registered mod, and a path that passes through a
+    /// link (a grouping folder may be a link to a pack kept elsewhere: nothing outside mods/ is ever deleted).
     func deleteUnusable(_ name: String) {
         let root = URL(fileURLWithPath: Core.modsDir, isDirectory: true).standardizedFileURL
-        let url = root.appendingPathComponent(name)
-        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains("\0"),
-              url.deletingLastPathComponent().standardizedFileURL.path == root.path,
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        let url = parts.reduce(root) { $0.appendingPathComponent($1) }
+        let parent = url.deletingLastPathComponent()
+        let parentRel = parts.dropLast().joined(separator: "/")
+        let realRoot = root.resolvingSymlinksInPath().path
+        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("\0") }),
+              parent.resolvingSymlinksInPath().path == (parentRel.isEmpty ? realRoot : (realRoot as NSString).appendingPathComponent(parentRel)),
               unusable.contains(where: { $0.name == name }),
               !mods.contains(where: { $0.rel == name || $0.rel.hasPrefix(name + "/") }) else {
             Core.log(.mods, "unable to load: 'mods/\(name)': delete refused (not an Unable to Load entry)", level: .warning)

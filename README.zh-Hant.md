@@ -155,7 +155,7 @@ App 用的記憶體一旦超過允許的量，iOS 就會立刻把它關閉，而
 <details>
 <summary><b>我的模組和設定存在哪裡？</b></summary>
 
-在遊戲自己的文件資料夾中：`mods/` 存放模組（裡面的每個資料夾都會啟用，除非你把它關閉），`manager.db` 保存你的設定，`bd2modloader.log` 是日誌。在 iPhone 或 iPad 上，「檔案」App 會把這個資料夾顯示為 BrownDust II，而在 Mac 上，「設定 › 模組資料夾」會在 Finder 中開啟它。放進 `mods/` 的壓縮檔會自動解壓縮。所有內容在遊戲更新後都會保留。
+在遊戲自己的文件資料夾中：`mods/` 存放模組（裡面的每個資料夾都會啟用，除非你把它關閉），`manager.db` 保存你的設定，`bd2modloader.log` 是日誌。在 iPhone 或 iPad 上，「檔案」App 會把這個資料夾顯示為 BrownDust II，而在 Mac 上，「設定 › 模組資料夾」會在 Finder 中開啟它。放進 `mods/` 的壓縮檔會自動解壓縮。你可以隨意用資料夾整理模組，例如每位作者一個資料夾。模組分頁也可以依資料夾顯示，移動過的模組會保留原本的開關狀態。所有內容在遊戲更新後都會保留。
 </details>
 
 <details>

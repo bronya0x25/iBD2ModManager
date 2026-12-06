@@ -1,6 +1,6 @@
-// ModsFolder.swift — what lies in the top level of Documents/mods besides mods: archives dropped there are unpacked
-// automatically (ArchiveSweep), and everything the loader cannot use is listed in the Mods tab's "Unable to Load"
-// section (ModsFolderScan -> ModStore.unusable).
+// ModsFolder.swift — what lies in Documents/mods besides mods: archives dropped into its top level are unpacked
+// automatically (ArchiveSweep), and everything the loader cannot use (files in the top level, folders without a mod
+// at any depth) is listed in the Mods tab's "Unable to Load" section (ModsFolderScan -> ModStore.unusable).
 //
 // AUTOMATIC UNPACKING (ArchiveSweep)
 // When: from ModWatch (AutoRescan.swift) after the launch and foreground rescans, and after every import (ModStore
@@ -22,13 +22,17 @@
 //
 // UNABLE TO LOAD (ModsFolderScan)
 // Computed after every rescan on the utility queue the file checks use, from the registry's rels (bd2ml_list_mods)
-// plus directory listings and stats only (no file is opened): a top-level folder that owns no registered mod is walked
-// like the core's scan (depth <= 5, dot-entries skipped, links followed, a folder with exactly one .modfile is a leaf)
-// to say why: empty, no .modfile, several .modfiles in one folder, a .modfile nested too deep, only an archive inside.
-// Folders that own a registered mod are never walked, so the cost stays at one listing plus one stat per top-level
-// entry with ~1,000 mods. Top-level files: failed archives (with the reason), a .modfile (the core ignores it), other
-// archive formats (tar, gz …: extract first) and any other file. Archives not tried yet are not listed (the next sweep
-// takes them). Deleting an entry (ModStore.deleteUnusable) removes exactly that file or folder after a confirmation.
+// plus directory listings and stats only (no file is opened). Folders, at any depth (0.9.0: mods may be sorted into
+// folders of folders): a folder that is a registered mod is the loader's and never opened. A folder above registered
+// mods (one that groups them) is listed once to look at the folders in it. Any other folder holds no registered mod,
+// and is walked like the core's scan (dot-entries skipped, links followed, a folder with exactly one .modfile is a
+// leaf) to say why: empty, no .modfile, several .modfiles in one folder, only an archive inside, a path too long for
+// the loader. It is listed by its path below mods/, so a broken folder inside a creator's folder shows as
+// "Creator/Broken". Files: only those directly in mods/ (a file beside mods in a grouping folder is nobody's
+// business): failed archives (with the reason), a .modfile (the core ignores it), other archive formats (tar, gz …:
+// extract first) and any other file. Archives not tried yet are not listed (the next sweep takes them). The cost stays
+// at one listing per grouping folder plus one stat per entry in it. Deleting an entry (ModStore.deleteUnusable)
+// removes exactly that file or folder after a confirmation.
 //
 // THE NOTE (ModsFolderNote, owner 2026-11-08)
 // mods/Drop your mods here.txt says what goes in the folder, in the manager's language, for whoever opens it in Files
@@ -78,14 +82,15 @@ struct ArchiveFailure: Equatable {
     var transient = false
 }
 
-/// One entry of the Mods tab's "Unable to Load" section: a file or folder directly in mods/.
+/// One entry of the Mods tab's "Unable to Load" section: a file directly in mods/, or a folder anywhere below it that
+/// holds no mod. `name` is its path below mods/ ("Broken", "Creator/Broken").
 struct UnusableItem: Equatable {
     enum Kind: Equatable {
         case archive(String)             // could not be imported; the reason (localized when it happened)
         case emptyFolder
         case noModfile
         case severalModfiles(String)     // path of the folder holding them, from mods/
-        case tooDeep(String)             // path of the folder holding the .modfile
+        case pathTooLong(String)         // name of the folder holding the .modfile (its path is what is too long to show)
         case nestedArchive(String)       // path of an archive inside
         case rootModfile
         case unsupportedArchive(String)  // extension
@@ -102,7 +107,7 @@ struct UnusableItem: Equatable {
         case .emptyFolder: return L.unusableEmptyFolder.s
         case .noModfile: return L.unusableNoModfile.s
         case .severalModfiles(let p): return L.unusableSeveralModfiles.f(p)
-        case .tooDeep(let p): return L.unusableTooDeep.f(p)
+        case .pathTooLong(let p): return L.unusablePathTooLong.f(p)
         case .nestedArchive(let p): return L.unusableNestedArchive.f(p)
         case .rootModfile: return L.unusableRootModfile.s
         case .unsupportedArchive(let ext): return L.unusableUnsupportedArchive.f(ext)
@@ -316,31 +321,54 @@ final class ArchiveSweep {
 // MARK: - Unable to load
 
 enum ModsFolderScan {
-    /// The core's scan depth (mods/<1>/<2>/<3>/<4>/<5>).
-    static let coreDepth = 5
-    /// How deep a folder without a mod is walked to explain why (a .modfile at 6–8 = "too deep").
-    static let walkDepth = 8
-    /// Entries looked at per folder at most (a huge non-mod folder costs no more than this).
-    static let walkBudget = 20_000
+    /// The longest path below mods/ the core registers, in bytes (BD2_REL_MAX in core/internal.h).
+    static let coreRelBytes = 511
+    /// Levels below mods/ walked at most (the core's SCAN_MAX_DEPTH: a guard against link loops, no real tree gets there).
+    static let walkDepth = 64
+    /// Entries looked at in one pass at most (a huge folder that is no mod costs no more than this).
+    static let walkBudget = 50_000
 
-    /// Everything directly in `modsDir` the loader cannot use. `rels` = the registry (bd2ml_list_mods), `failures` =
-    /// ArchiveSweep's remembered archives. Listings and stats only. [any thread]
+    /// Everything in `modsDir` the loader cannot use: files directly in it, and folders at any depth that hold no mod.
+    /// `rels` = the registry (bd2ml_list_mods), `failures` = ArchiveSweep's remembered archives. Listings and stats
+    /// only. [any thread]
     static func unusable(modsDir: String, rels: [String], failures: [String: ArchiveFailure]) -> [UnusableItem] {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: modsDir) else { return [] }
-        // top-level folders that own at least one registered mod (Swift string equality is canonical: NFC == NFD)
-        var owners = Set<String>()
+        // the registered mod folders, and every folder above one (Swift string equality is canonical: NFC == NFD)
+        let mods = Set(rels)
+        var groups = Set<String>()
         for r in rels {
-            if let first = r.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true).first { owners.insert(String(first)) }
+            var p = (r as NSString).deletingLastPathComponent
+            while !p.isEmpty, groups.insert(p).inserted { p = (p as NSString).deletingLastPathComponent }
         }
         var out: [UnusableItem] = []
+        var budget = walkBudget
+
+        /// A folder below mods/: a mod is left alone, a grouping folder is looked into, anything else is explained.
+        func visit(_ path: String, _ rel: String, depth: Int) {
+            if mods.contains(rel) { return }
+            guard groups.contains(rel) else {
+                if let kind = classifyFolder(path, rel: rel, depth: depth, budget: &budget) {
+                    out.append(UnusableItem(name: rel, isFolder: true, kind: kind))
+                }
+                return
+            }
+            guard depth < walkDepth, budget > 0, let entries = try? fm.contentsOfDirectory(atPath: path) else { return }
+            for e in entries where !e.hasPrefix(".") {
+                budget -= 1
+                if budget <= 0 { return }
+                let full = (path as NSString).appendingPathComponent(e)
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue { visit(full, rel + "/" + e, depth: depth + 1) }
+            }
+        }
+
         for n in names where !n.hasPrefix(".") && n != ModsFolderNote.fileName {   // dot-entries: the core skips them too (staging folders, .DS_Store)
             let path = (modsDir as NSString).appendingPathComponent(n)
             var isDir: ObjCBool = false
             let exists = fm.fileExists(atPath: path, isDirectory: &isDir)   // follows links, like the core's stat()
             if exists && isDir.boolValue {
-                if owners.contains(n) { continue }
-                if let kind = classifyFolder(path, rel: n) { out.append(UnusableItem(name: n, isFolder: true, kind: kind)) }
+                visit(path, n, depth: 1)
                 continue
             }
             let ext = (n as NSString).pathExtension.lowercased()
@@ -361,24 +389,24 @@ enum ModsFolderScan {
         return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Why a top-level folder without a registered mod holds none; nil when it does hold one the way the core
-    /// counts mods (the registry is about to list it).
-    private static func classifyFolder(_ path: String, rel: String) -> UnusableItem.Kind? {
+    /// Why a folder without a registered mod holds none; nil when it does hold one the way the core counts mods
+    /// (the registry is about to list it). `depth`: the folder's level below mods/.
+    private static func classifyFolder(_ path: String, rel: String, depth: Int, budget: inout Int) -> UnusableItem.Kind? {
         let fm = FileManager.default
-        var budget = walkBudget
+        var left = budget
         var sawEntry = false
         var foundMod = false
         var several: String?
-        var deep: String?
+        var long: String?
         var archive: String?
 
         func walk(_ dir: String, _ rel: String, depth: Int) {
-            guard budget > 0, !foundMod, let entries = try? fm.contentsOfDirectory(atPath: dir) else { return }
+            guard left > 0, !foundMod, let entries = try? fm.contentsOfDirectory(atPath: dir) else { return }
             var modfiles = 0
             var subdirs: [(String, String)] = []
             for e in entries where !e.hasPrefix(".") {
-                budget -= 1
-                if budget <= 0 { break }
+                left -= 1
+                if left <= 0 { break }
                 sawEntry = true
                 let full = (dir as NSString).appendingPathComponent(e)
                 var isDir: ObjCBool = false
@@ -395,19 +423,21 @@ enum ModsFolderScan {
                 }
             }
             if modfiles == 1 {
-                if depth <= coreDepth { foundMod = true } else if deep == nil { deep = rel }
+                // the core takes a mod at any depth, unless its path does not fit the registry
+                if rel.utf8.count <= coreRelBytes { foundMod = true } else if long == nil { long = rel }
                 return   // a mod folder is a leaf, like in the core's scan
             }
-            if modfiles > 1 && depth <= coreDepth && several == nil { several = rel }
+            if modfiles > 1 && several == nil { several = rel }
             guard depth < walkDepth else { return }
             for (full, r) in subdirs { walk(full, r, depth: depth + 1) }
         }
 
-        walk(path, rel, depth: 1)
+        walk(path, rel, depth: depth)
+        budget = left
         if foundMod { return nil }
         if !sawEntry { return .emptyFolder }
         if let s = several { return .severalModfiles(s) }
-        if let d = deep { return .tooDeep(d) }
+        if let l = long { return .pathTooLong((l as NSString).lastPathComponent) }
         if let a = archive { return .nestedArchive(a) }
         return .noModfile
     }

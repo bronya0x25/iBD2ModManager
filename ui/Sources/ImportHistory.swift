@@ -3,7 +3,8 @@
 // ModStore.didImport adds one entry per imported mod (rel, folder name, target, where it came from, time), in import
 // order; the list is kept in manager.db `ui.import_log` (through Prefs, a JSON array, at most `maxEntries`, oldest
 // dropped). After every rescan (ModStore.rescan) entries whose mod is no longer in the registry are removed, so a
-// deleted (or renamed) mod disappears from the history. Main thread only.
+// deleted (or renamed) mod disappears from the history. A mod moved into another folder keeps its entry (0.9.0).
+// Main thread only.
 import Foundation
 
 /// Where an import came from.
@@ -57,13 +58,28 @@ final class ImportHistory {
         save()
     }
 
-    /// Drops entries whose mod is no longer registered (after a rescan). Returns true when something was removed.
+    /// Drops entries whose mod is no longer registered (after a rescan). A mod that was sorted into another folder
+    /// keeps its entry: the one registered mod with the entry's folder name and target that no entry names yet takes it
+    /// over. Returns true when something changed.
     @discardableResult func prune(registry mods: [ModEntry]) -> Bool {
         guard !entries.isEmpty else { return false }
         let live = Set(mods.map { $0.rel })
-        let kept = entries.filter { live.contains($0.rel) }
-        guard kept.count != entries.count else { return false }
-        Core.log(.imports, "history: \(entries.count - kept.count) entr\(entries.count - kept.count == 1 ? "y" : "ies") of removed mods dropped")
+        guard entries.contains(where: { !live.contains($0.rel) }) else { return false }
+        let named = Set(entries.map { $0.rel })
+        var unnamed: [String: [String]] = [:]   // folder name + target -> rels no entry names
+        for m in mods where !named.contains(m.rel) { unnamed[m.displayName + "\0" + m.name, default: []].append(m.rel) }
+        var moved = 0
+        let kept = entries.compactMap { e -> Entry? in
+            if live.contains(e.rel) { return e }
+            let key = e.name + "\0" + e.target
+            guard let rels = unnamed[key], rels.count == 1 else { return nil }
+            unnamed[key] = nil
+            moved += 1
+            return Entry(rel: rels[0], name: e.name, target: e.target, source: e.source, date: e.date)
+        }
+        let dropped = entries.count - kept.count
+        Core.log(.imports, "history: " + (dropped > 0 ? "\(dropped) entr\(dropped == 1 ? "y" : "ies") of removed mods dropped" : "")
+                 + (dropped > 0 && moved > 0 ? ", " : "") + (moved > 0 ? "\(moved) entr\(moved == 1 ? "y" : "ies") followed a moved mod" : ""))
         entries = kept
         save()
         return true

@@ -188,10 +188,6 @@ enum ModImporter {
             base = Array(base.prefix(n))
         }
         if keepTop { base = [] }
-        for r in roots where r.count - base.count > 4 {
-            warnings.append(L.warnTooDeep.f(r.joined(separator: "/")))
-            logWarnings.append(L.warnTooDeep.fen(r.joined(separator: "/")))
-        }
         return Layout(base: base, roots: roots, rootTargets: rootTargets, warnings: warnings, logWarnings: logWarnings)
     }
 

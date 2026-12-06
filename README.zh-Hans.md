@@ -155,7 +155,7 @@ App 一旦使用了超出允许范围的内存，iOS 就会立刻把它关掉，
 <details>
 <summary><b>我的模组和设置存在哪里？</b></summary>
 
-都在游戏自己的 Documents 文件夹中：`mods/` 存放模组（里面的每个文件夹都处于开启状态，除非你把它关掉），`manager.db` 保存你的设置，`bd2modloader.log` 是日志。在 iPhone 或 iPad 上，“文件”App 会在 BrownDust II 下显示这个文件夹，在 Mac 上，“设置 › 模组文件夹”会在访达中打开它。放进 `mods/` 的压缩包会自动解压。游戏更新后，所有内容都会保留。
+都在游戏自己的 Documents 文件夹中：`mods/` 存放模组（里面的每个文件夹都处于开启状态，除非你把它关掉），`manager.db` 保存你的设置，`bd2modloader.log` 是日志。在 iPhone 或 iPad 上，“文件”App 会在 BrownDust II 下显示这个文件夹，在 Mac 上，“设置 › 模组文件夹”会在访达中打开它。放进 `mods/` 的压缩包会自动解压。你可以随意用文件夹整理模组，比如每位作者一个文件夹。模组标签页也可以按文件夹显示，移动过的模组会保留原来的开关状态。游戏更新后，所有内容都会保留。
 </details>
 
 <details>

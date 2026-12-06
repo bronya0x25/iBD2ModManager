@@ -183,7 +183,7 @@ enum L: CaseIterable {
         noCharacterDataMessage, noModdedCharacters, noModdedCharactersMessage, nothingMatches, showAllCharacters
     // MARK: Import
     case chooseFiles, chooseFolder, folderIsModsTitle, folderIsModsMessage, clear, clearResults, addMods, addModsFooter, modsFolderLink, modsFolderNote, chooseFolderFooter, chooseFolderFooterMac, replacesList, results, errNoModfile, errUnsupportedArchive,
-        errNotAnArchive, errNotAccessible, warnSeveralModfiles, topLevel, warnTooDeep, reportImported, fileCount,
+        errNotAnArchive, errNotAccessible, warnSeveralModfiles, topLevel, reportImported, fileCount,
         warnSymlinks, zipNotAZip, zipCorrupt, zipEncrypted, zipMethod, zipCRC, zipUnsafePath, zipTooLarge, archiveOpen,
         sevenZipNotA7z, sevenZipUnsupported, sevenZipTooLarge, archiveDamaged, archiveIO, archiveMemory, rarNotARar,
         rarUnsupported, rarTooLarge, toastModImported, toastModsImported, toastImportFailedNamed,
@@ -196,7 +196,7 @@ enum L: CaseIterable {
         sumDuplicates, sumFailed
     // MARK: Mods folder (automatic unpacking, "Unable to Load")
     case archiveNotDeleted, toastArchivesUnpacked, toastArchivesFailed, toastJoin, unusableHeader, unusableFooter,
-        unusableNoModfile, unusableEmptyFolder, unusableSeveralModfiles, unusableTooDeep, unusableNestedArchive,
+        unusableNoModfile, unusableEmptyFolder, unusableSeveralModfiles, unusablePathTooLong, unusableNestedArchive,
         unusableRootModfile, unusableUnsupportedArchive, unusableStrayFile, unusableDeleteFolderMessage,
         unusableDeleteFileMessage, deleteNamed
     // MARK: File checks
@@ -214,7 +214,7 @@ enum L: CaseIterable {
         toastImported, toastNotEnabledSuffix,
         toastImportedPartly, toastCopied,
         toastCouldNotOpen, toastFilesUnavailable, toastModsAdded, toastModsRemoved,
-        toastModsChanged, listSeparator, moreCount
+        toastModsChanged, toastModsMoved, listSeparator, moreCount
     // MARK: Panel, overlay and previews
     case targetsWithErrors, firstRunHintMac, firstRunHintTouch, fitToWindow, imageUndecodable, itemCount,
         openImageAX, emptyFolder
@@ -542,7 +542,7 @@ extension L {
         case .addMods: return ["Add Mods", "모드 추가", "MODを追加", "添加模组", "加入模組"]
         case .addModsFooter: return ["Choose one or more files. Mods are installed into the {0} in the app's Documents.", "파일을 하나 이상 선택하세요. 모드는 앱 Documents의 {0}에 설치됩니다.", "ファイルを1つ以上選択します。MODはアプリのDocuments内の{0}にインストールされます。", "选择一个或多个文件。模组会安装到应用 Documents 中的{0}。", "選擇一個或多個檔案。模組會安裝到 App 的 Documents 中的{0}。"]
         case .modsFolderLink: return ["mods folder", "mods 폴더", "modsフォルダ", "mods 文件夹", "mods 資料夾"]
-        case .modsFolderNote: return ["Drop your mods here!\n\nEach mod goes in a folder of its own. Archives (.zip, .7z, .rar) unpack by themselves when you return to the game, pull to refresh the Mods tab, or tap Rescan Mods Folder in Settings.\n", "여기에 모드를 넣으세요!\n\n모드마다 폴더 하나씩 넣으면 됩니다. 압축 파일(.zip, .7z, .rar)은 게임으로 돌아가거나, 모드 탭을 아래로 당겨 새로 고치거나, 설정에서 '모드 폴더 다시 검색'을 누르면 자동으로 풀립니다.\n", "ここにMODを入れてください！\n\nMODはそれぞれ1つのフォルダに入れます。アーカイブ（.zip、.7z、.rar）は、ゲームに戻ったとき、MODタブを引っ張って更新したとき、または設定の「MODフォルダを再スキャン」をタップしたときに自動で展開されます。\n", "把模组放在这里！\n\n每个模组放在单独的文件夹里。压缩包（.zip、.7z、.rar）会在你回到游戏、在模组标签页下拉刷新，或在设置中轻点“重新扫描模组文件夹”时自动解压。\n", "把模組放在這裡！\n\n每個模組放在單獨的資料夾裡。壓縮檔（.zip、.7z、.rar）會在你回到遊戲、在模組分頁下拉重新整理，或在設定中輕點「重新掃描模組資料夾」時自動解壓縮。\n"]
+        case .modsFolderNote: return ["Drop your mods here!\n\nEach mod goes in a folder of its own. Sort them into folders any way you like. Archives (.zip, .7z, .rar) unpack by themselves when you return to the game or pull to refresh the Mods tab.\n", "여기에 모드를 넣으세요!\n\n모드마다 폴더 하나씩 넣으면 됩니다. 폴더 안에 폴더를 만들어 원하는 대로 정리해도 됩니다. 압축 파일(.zip, .7z, .rar)은 게임으로 돌아가거나 모드 탭을 아래로 당겨 새로 고치면 자동으로 풀립니다.\n", "ここにMODを入れてください！\n\nMODはそれぞれ1つのフォルダに入れます。フォルダの中にフォルダを作って、好きなように整理できます。アーカイブ（.zip、.7z、.rar）は、ゲームに戻ったときか、MODタブを引っ張って更新したときに自動で展開されます。\n", "把模组放在这里！\n\n每个模组放在单独的文件夹里。可以用多层文件夹随意整理。压缩包（.zip、.7z、.rar）会在你回到游戏或在模组标签页下拉刷新时自动解压。\n", "把模組放在這裡！\n\n每個模組放在單獨的資料夾裡。可以用多層資料夾隨意整理。壓縮檔（.zip、.7z、.rar）會在你回到遊戲或在模組分頁下拉重新整理時自動解壓縮。\n"]
         case .chooseFolderFooter: return ["For a folder of mods. Each one can be a .zip, .7z or .rar, or an unpacked mod folder. The easiest way to bring over the mods you already have: zip your whole mods folder, send it to this device, unpack it in Files, then choose it here.", "모드 폴더를 가져옵니다. 각 모드는 .zip, .7z, .rar 파일이거나 압축을 푼 모드 폴더일 수 있습니다. 이미 가진 모드를 옮기는 가장 쉬운 방법: 모드 폴더 전체를 압축해 이 기기로 보내고, 파일 앱에서 압축을 푼 다음 여기서 선택하세요.", "MODのフォルダを読み込みます。各MODは .zip、.7z、.rar のファイル、または展開済みのMODフォルダです。手持ちのMODを移すいちばん簡単な方法：MODフォルダ全体をZIPにしてこのデバイスに送り、「ファイル」アプリで展開してから、ここで選択します。", "导入一个模组文件夹。其中每个模组可以是 .zip、.7z、.rar 文件，也可以是解压后的模组文件夹。迁移已有模组最简单的方法：把整个模组文件夹压缩，传到这台设备，在“文件”App 中解压，然后在这里选择它。", "匯入一個模組資料夾。其中每個模組可以是 .zip、.7z、.rar 檔，也可以是解壓縮後的模組資料夾。移轉現有模組最簡單的方法：把整個模組資料夾壓縮，傳到這台裝置，在「檔案」App 中解壓縮，然後在這裡選擇它。"]
         case .chooseFolderFooterMac: return ["For a folder of mods. Each one can be a .zip, .7z or .rar, or an unpacked mod folder. To bring over the mods you already have, copy your whole mods folder to this Mac, then choose it here.", "모드 폴더를 가져옵니다. 각 모드는 .zip, .7z, .rar 파일이거나 압축을 푼 모드 폴더일 수 있습니다. 이미 가진 모드를 옮기려면 모드 폴더 전체를 이 Mac에 복사한 다음 여기서 선택하세요.", "MODのフォルダを読み込みます。各MODは .zip、.7z、.rar のファイル、または展開済みのMODフォルダです。手持ちのMODを移すには、MODフォルダ全体をこのMacにコピーしてから、ここで選択します。", "导入一个模组文件夹。其中每个模组可以是 .zip、.7z、.rar 文件，也可以是解压后的模组文件夹。要迁移已有模组，把整个模组文件夹复制到这台 Mac，然后在这里选择它。", "匯入一個模組資料夾。其中每個模組可以是 .zip、.7z、.rar 檔，也可以是解壓縮後的模組資料夾。要移轉現有模組，把整個模組資料夾複製到這台 Mac，然後在這裡選擇它。"]
         case .replacesList: return ["Replaces: {0}", "교체: {0}", "置き換え：{0}", "替换：{0}", "替換：{0}"]
@@ -553,7 +553,6 @@ extension L {
         case .errNotAccessible: return ["The file is not accessible.", "파일에 접근할 수 없습니다.", "ファイルにアクセスできません。", "无法访问该文件。", "無法存取該檔案。"]
         case .warnSeveralModfiles: return ["“{0}” has {1} .modfile files. The loader only accepts folders with exactly one.", "“{0}”에 .modfile이 {1}개 있습니다. 로더는 .modfile이 정확히 하나인 폴더만 받습니다.", "「{0}」に .modfile が {1} 個あります。ローダーは .modfile がちょうど1つのフォルダだけを扱います。", "“{0}”含有 {1} 个 .modfile。加载器只接受恰好含一个的文件夹。", "「{0}」含有 {1} 個 .modfile。載入器只接受恰好含一個的資料夾。"]
         case .topLevel: return ["(top level)", "(최상위)", "（最上位）", "（顶层）", "（最上層）"]
-        case .warnTooDeep: return ["“{0}” is nested very deeply. The loader scans at most 5 folder levels.", "“{0}”이(가) 너무 깊이 들어 있습니다. 로더는 최대 5단계 폴더까지만 검색합니다.", "「{0}」の階層が深すぎます。ローダーが調べるのは5階層までです。", "“{0}”嵌套太深。加载器最多扫描 5 层文件夹。", "「{0}」巢狀太深。載入器最多掃描 5 層資料夾。"]
         case .reportImported: return ["Imported {0}", "{0} 가져옴", "{0} を読み込みました", "已导入 {0}", "已匯入 {0}"]
         case .fileCount: return ["{0} file|{0} files", "파일 {0}개", "{0} ファイル", "{0} 个文件", "{0} 個檔案"]
         case .warnSymlinks: return ["Skipped {0} symbolic link in the archive.|Skipped {0} symbolic links in the archive.", "압축 파일의 심볼릭 링크 {0}개를 건너뛰었습니다.", "アーカイブ内のシンボリックリンク {0} 個をスキップしました。", "已跳过压缩包中的 {0} 个符号链接。", "已略過壓縮檔中的 {0} 個符號連結。"]
@@ -617,7 +616,7 @@ extension L {
         case .unusableNoModfile: return ["No .modfile inside: not a mod, or packed with a different folder layout.", "안에 .modfile이 없습니다. 모드가 아니거나 폴더 구조가 다르게 묶여 있습니다.", "中に .modfile がありません。MODではないか、フォルダ構成が違います。", "里面没有 .modfile：不是模组，或打包的文件夹结构不同。", "裡面沒有 .modfile：不是模組，或打包的資料夾結構不同。"]
         case .unusableEmptyFolder: return ["Empty folder.", "빈 폴더입니다.", "空のフォルダです。", "空文件夹。", "空資料夾。"]
         case .unusableSeveralModfiles: return ["“{0}” holds several .modfiles. Each mod needs a folder of its own.", "“{0}”에 .modfile이 여러 개 있습니다. 모드마다 별도의 폴더가 필요합니다.", "「{0}」に .modfile が複数あります。MODごとに別のフォルダが必要です。", "“{0}”中有多个 .modfile。每个模组需要单独的文件夹。", "「{0}」中有多個 .modfile。每個模組需要單獨的資料夾。"]
-        case .unusableTooDeep: return ["The .modfile in “{0}” is more than 5 folders deep. The loader doesn't look that far.", "“{0}”의 .modfile이 5단계보다 깊이 있습니다. 로더는 그렇게 깊이 찾지 않습니다.", "「{0}」の .modfile は5階層より深い場所にあり、ローダーはそこまで探しません。", "“{0}”中的 .modfile 超过 5 层文件夹深。加载器不会找那么深。", "「{0}」中的 .modfile 超過 5 層資料夾深。載入器不會找那麼深。"]
+        case .unusablePathTooLong: return ["The path of “{0}” is too long for the loader. Shorten the names of its folders, or move it up.", "“{0}”의 경로가 로더가 읽기에 너무 깁니다. 폴더 이름을 줄이거나 위쪽 폴더로 옮기세요.", "「{0}」のパスが長すぎてローダーが読めません。フォルダ名を短くするか、上の階層に移動してください。", "“{0}”的路径太长，加载器无法读取。请缩短文件夹名称，或把它移到上层。", "「{0}」的路徑太長，載入器無法讀取。請縮短資料夾名稱，或把它移到上層。"]
         case .unusableNestedArchive: return ["No .modfile inside, only an archive (“{0}”). Extract it, or move a .zip, .7z or .rar directly into the mods folder.", "안에 .modfile은 없고 압축 파일(“{0}”)만 있습니다. 압축을 풀거나 .zip·.7z·.rar 파일을 mods 폴더로 바로 옮기세요.", "中に .modfile はなく、アーカイブ（「{0}」）だけがあります。展開するか、.zip・.7z・.rar を mods フォルダの直下に移動してください。", "里面没有 .modfile，只有压缩包（“{0}”）。请解压，或把 .zip、.7z、.rar 直接移到 mods 文件夹中。", "裡面沒有 .modfile，只有壓縮檔（「{0}」）。請解壓縮，或把 .zip、.7z、.rar 直接移到 mods 資料夾中。"]
         case .unusableRootModfile: return ["A .modfile directly in the mods folder is ignored. Put it into a folder together with its files.", "mods 폴더에 바로 있는 .modfile은 무시됩니다. 관련 파일과 함께 폴더에 넣으세요.", "mods フォルダ直下の .modfile は無視されます。関連ファイルと一緒にフォルダに入れてください。", "直接位于 mods 文件夹中的 .modfile 会被忽略。请把它和相关文件一起放进一个文件夹。", "直接位於 mods 資料夾中的 .modfile 會被忽略。請把它和相關檔案一起放進一個資料夾。"]
         case .unusableUnsupportedArchive: return [".{0} archives can't be unpacked here. Extract it first.", ".{0} 압축 파일은 여기서 풀 수 없습니다. 먼저 압축을 푸세요.", ".{0} アーカイブはここでは展開できません。先に展開してください。", "这里无法解压 .{0} 压缩包。请先解压。", "這裡無法解壓縮 .{0} 壓縮檔。請先解壓縮。"]
@@ -670,6 +669,7 @@ extension L {
         case .toastModsAdded: return ["{0} new mod: {1}|{0} new mods: {1}", "새 모드 {0}개: {1}", "新しいMOD {0} 件：{1}", "新增 {0} 个模组：{1}", "新增 {0} 個模組：{1}"]
         case .toastModsRemoved: return ["{0} mod removed: {1}|{0} mods removed: {1}", "모드 {0}개 제거됨: {1}", "MOD {0} 件が削除されました：{1}", "移除了 {0} 个模组：{1}", "移除了 {0} 個模組：{1}"]
         case .toastModsChanged: return ["Mods: {0} added, {1} removed", "모드: {0}개 추가, {1}개 제거", "MOD：{0} 件追加、{1} 件削除", "模组：新增 {0} 个，移除 {1} 个", "模組：新增 {0} 個，移除 {1} 個"]
+        case .toastModsMoved: return ["{0} mod moved|{0} mods moved", "모드 {0}개 이동됨", "MOD {0} 件を移動しました", "移动了 {0} 个模组", "移動了 {0} 個模組"]
         case .listSeparator: return [", ", ", ", "、", "、", "、"]
         case .moreCount: return [" +{0} more", " 외 {0}개", " ほか {0} 件", "（另有 {0} 个）", "（另有 {0} 個）"]
         // MARK: Panel, overlay and previews

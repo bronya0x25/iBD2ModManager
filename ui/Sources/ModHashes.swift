@@ -13,7 +13,8 @@
 // After every rescan (ModStore.rescan -> refresh) one pass runs on a serial utility-priority queue, one mod at a time.
 // A mod is hashed only when its cached signature differs from the `sig` the core reported in this rescan (the core's
 // own stat walk of the folder: names, sizes and modification times), or when it has no cache entry; entries of mods
-// that are gone are dropped. A newer rescan cancels the running pass (checked between mods and between chunks); what
+// that are gone are dropped, except that a mod whose folder moved (a new path with the signature of an entry whose path
+// is gone) takes that entry over instead of being read again. A newer rescan cancels the running pass (checked between mods and between chunks); what
 // was hashed so far is kept, the rest is picked up by the new pass. Silent apart from one "hashes:" log line per
 // pass. Cache: manager.db `ui.mod_hashes` (through Prefs), a JSON object rel -> "<sig hex> <sha-256 hex> <bytes>",
 // written at the end of a pass and every 5 s during a long one. A mod whose hash is still pending is not compared.
@@ -175,8 +176,19 @@ final class ModHashes: @unchecked Sendable {
         guard gen == generation else { lock.unlock(); return }   // superseded before it started
         let live = Set(list.map { $0.rel })
         let count = cache.count
+        // a folder that was moved or renamed brings its hash along: its signature (the names, sizes and dates of its
+        // files) is the one the hash was made for, which is all an entry at an unchanged path is trusted on as well
+        var gone: [UInt64: Entry] = [:]
+        for (rel, e) in cache where !live.contains(rel) { gone[e.sig] = e }
         cache = cache.filter { live.contains($0.key) }
         var dirty = cache.count != count
+        var carried = 0
+        for m in list where cache[m.rel]?.sig != m.sig {
+            guard let e = gone[m.sig] else { continue }
+            cache[m.rel] = e
+            carried += 1
+            dirty = true
+        }
         let stale = list.filter { cache[$0.rel]?.sig != $0.sig }
         lock.unlock()
         publish(done: 0, total: stale.count, gen)
@@ -212,8 +224,9 @@ final class ModHashes: @unchecked Sendable {
         if dirty { save() }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         let left = stale.count - hashed - failed
-        if hashed + failed > 0 || cancelled {   // a pass that found nothing to do (every panel open) stays quiet
-            Core.log(.mods, "hashes: \(hashed) rehashed, \(list.count - stale.count) unchanged"
+        if hashed + failed + carried > 0 || cancelled {   // a pass that found nothing to do (every panel open) stays quiet
+            Core.log(.mods, "hashes: \(hashed) rehashed, \(list.count - stale.count - carried) unchanged"
+                     + (carried > 0 ? ", \(carried) moved (hash kept)" : "")
                      + (failed > 0 ? ", \(failed) unreadable" : "")
                      + (cancelled ? ", \(left) left for the next pass (superseded)" : "") + " (\(ms) ms)")
         }

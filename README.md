@@ -155,7 +155,7 @@ Baking a large batch of new mods keeps the device busy for a while, so the game 
 <details>
 <summary><b>Where are my mods and settings?</b></summary>
 
-In the game's own documents folder: `mods/` holds the mods (every folder in it is on unless you switch it off), `manager.db` keeps your settings, `bd2modloader.log` is the log. On an iPhone or iPad the Files app shows the folder under BrownDust II, and on a Mac, Settings › Mods Folder opens it in Finder. Archives dropped into `mods/` unpack by themselves. Everything survives game updates.
+In the game's own documents folder: `mods/` holds the mods (every folder in it is on unless you switch it off), `manager.db` keeps your settings, `bd2modloader.log` is the log. On an iPhone or iPad the Files app shows the folder under BrownDust II, and on a Mac, Settings › Mods Folder opens it in Finder. Archives dropped into `mods/` unpack by themselves. You can sort your mods into folders any way you like, for example one folder per creator. The Mods tab shows them by folder too, and a mod you move keeps its on or off setting. Everything survives game updates.
 </details>
 
 <details>

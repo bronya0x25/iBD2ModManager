@@ -4458,6 +4458,9 @@ __attribute__((constructor)) static void bd2modloader_init(void) {
     bd2_log_rotate(2L << 20);   // keep one previous log (bd2modloader.log.1) once it passes 2 MiB
     bd2_log_session_header();
     log_previous_session();   // before this session writes memory.csv
+#ifdef BD2_EXT
+    ext_boot();
+#endif
 #if TARGET_OS_MACCATALYST
     keep_window_restoration_off();   // before AppKit decides whether to reopen windows
 #endif

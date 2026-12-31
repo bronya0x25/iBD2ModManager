@@ -17,6 +17,13 @@ const char *bd2_db_path(void) { if (!g_dbp[0]) snprintf(g_dbp, sizeof g_dbp, "/t
 static int fails;
 #define CHECK(c) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 int main(void) {
+    {   // a pose the game added after a mod was made is numbered on from the mod's own
+        char have[][64] = { "idle", "motion", "_face0", "_face0_talk", "_face19", "_face19_talk", "_face3_v3" };
+        #define LATER(s) bd2_pose_is_later(s, have, (int)(sizeof have / sizeof *have))
+        CHECK(LATER("_face20") && LATER("_face23_talk") && LATER("_face100"));
+        CHECK(!LATER("_face19") && !LATER("_face7") && !LATER("idle") && !LATER("idle2") && !LATER("loop_2") && !LATER("_face23_v3") && !LATER(""));
+        #undef LATER
+    }
     unlink(bd2_db_path());
     // a characters table made before API 22 (no skin_of / skin_type columns, no art_of of API 23): the first open adds them and its row is read
     {

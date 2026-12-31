@@ -154,6 +154,7 @@ typedef struct { bd2_tweakdata_t *d; int n; } bd2_tweaks_t;
 BD2_HIDDEN bd2_tweaks_t *bd2_modfile_load(const char *path, const char *mname);   // NULL: unreadable/invalid (logged)
 BD2_HIDDEN void bd2_tweaks_free(bd2_tweaks_t *t);
 BD2_HIDDEN bool bd2_tweaks_scene(const bd2_tweaks_t *t);                           // any entry with scene rules
+BD2_HIDDEN bool bd2_pose_is_later(const char *name, char (*have)[64], int n);      // numbered on from the highest of the same name in `have` (_face23_talk after _face19_talk)
 
 #ifdef BD2_EXT
 #include "private/ext_internal.h"

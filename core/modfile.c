@@ -283,6 +283,16 @@ void bd2_tweaks_free(bd2_tweaks_t *t) {
     }
     free(t->d); free(t);
 }
+static int pose_number(const char *s, size_t *before, const char **after) {   // the last number in a pose's name, -1 without one
+    size_t e = strlen(s); while (e && !isdigit((unsigned char)s[e - 1])) e--;
+    size_t b = e; while (b && isdigit((unsigned char)s[b - 1])) b--;
+    *before = b; *after = s + e; return e ? atoi(s + b) : -1;
+}
+bool bd2_pose_is_later(const char *name, char (*have)[64], int n) {
+    size_t before, b; const char *after, *a; int number = pose_number(name, &before, &after), top = -1;
+    for (int i = 0; i < n; i++) { int v = pose_number(have[i], &b, &a); if (v > top && b == before && !strncmp(have[i], name, b) && !strcmp(a, after)) top = v; }
+    return top >= 0 && number > top;
+}
 bool bd2_tweaks_scene(const bd2_tweaks_t *t) {
     if (!t) return false;
     for (int i = 0; i < t->n; i++) if (t->d[i].scene) return true;

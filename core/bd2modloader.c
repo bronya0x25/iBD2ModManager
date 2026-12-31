@@ -223,6 +223,7 @@ static Il2CppObject *call_obj(Il2CppObject *o, const char *getter);
 static int32_t unbox_i32(Il2CppObject *o);
 static bool obj_alive(Il2CppObject *o);
 static bool weak_handles_ok(void);
+static const MethodInfo *find_method_sig(Il2CppClass *k, const char *name, int argc, const char **types);
 static Il2CppObject *wtarget(bool weak, uint32_t h, Il2CppObject *raw);
 static void il2str_to_utf8(Il2CppString *s, char *out, size_t cap) {
     size_t n = 0;
@@ -2597,6 +2598,158 @@ static void dm_note_prefab(Il2CppObject *comp) {
         return;
     }
 }
+// ---------------------------------------------------------------- a costume the game gave a skeleton later ----
+// A game update can put a further costume into a skeleton that mods replace: since 2.42.10 char003303 also holds a
+// wedding dress, shown by the poses _face23 to _face26. A mod made before has neither, and when the game asks a skeleton
+// for a pose it does not have, nothing happens: the mod would stand there in the old costume. So the mod's skeleton gets
+// an animation without timelines under each such name, and while a component plays one, the game's own skeleton is back
+// on the asset.
+//
+// A mod that merely lacks a pose keeps its place: some leave the story poses out on purpose, and the game adds facial
+// expressions to old costumes all the time. A pose counts when it is numbered on from the mod's own and shows at least
+// half as many parts that none of the mod's poses has as those show at all. (Of 395 mods, 29 lack later poses. Their
+// expressions change up to a sixth of the parts, the dress one and a half times as many.)
+#define OBJ_AT(o, off) (*(Il2CppObject **)((char *)(o) + (off)))
+static int32_t exposed_view(Il2CppObject *l, Il2CppObject ***items) {   // Spine's ExposedList<T>: its public fields Items and Count (it has no indexer)
+    *items = NULL; if (!l) return 0;
+    static Il2CppClass *lk; static size_t off_items, off_count;   // one-entry cache
+    Il2CppClass *k = il2cpp_object_get_class(l);
+    if (k != lk) { FieldInfo *fi = il2cpp_class_get_field_from_name(k, "Items"), *fc = il2cpp_class_get_field_from_name(k, "Count"); if (!fi || !fc) return 0; off_items = il2cpp_field_get_offset(fi); off_count = il2cpp_field_get_offset(fc); lk = k; }
+    Il2CppArray *arr = *(Il2CppArray **)((char *)l + off_items); int32_t n = *(int32_t *)((char *)l + off_count);
+    if (!arr || n <= 0 || (uintptr_t)n > arr->max_length) return 0;
+    *items = (Il2CppObject **)ARRAY_DATA(arr); return n;
+}
+static struct {
+    bool ok; Il2CppClass *Animation, *AttachmentTimeline, *Timelines; const MethodInfo *anim_ctor, *timelines_ctor, *find, *set, *clear;
+    size_t sda_data, sd_slots, sd_anims, slot_att, an_name, an_timelines, at_slot, at_names, sg_state, as_tracks, te_anim, te_loop, te_time, te_complete;
+} LC;
+typedef struct { Il2CppObject *sda; char target[64]; int n; char (*name)[64]; Il2CppObject **anim; bool own; uint32_t by; } later_t;   // anim: the empty animations on the mod's skeleton, or (own) the game's; by: the component that asked, held weakly
+static later_t *g_later; static int g_later_n;
+static void resolve_later(void) {   // optional: without it a mod stands in for the new costume too
+    const Il2CppImage *sc = find_image("spine-csharp.dll"); if (!sc) sc = find_image("spine-unity.dll"); if (!sc) return;
+    #define SPINE_CLASS(name) il2cpp_class_from_name(sc, "Spine", name)
+    Il2CppClass *data = SPINE_CLASS("SkeletonData"), *state = SPINE_CLASS("AnimationState"), *entry = SPINE_CLASS("TrackEntry");
+    LC.Animation = SPINE_CLASS("Animation"); LC.AttachmentTimeline = SPINE_CLASS("AttachmentTimeline");
+    LC.slot_att = field_off(SPINE_CLASS("SlotData"), "attachmentName");
+    #undef SPINE_CLASS
+    LC.sda_data = field_off(R.SkeletonDataAsset, "skeletonData"); LC.sg_state = field_off(R.SkeletonGraphic, "state");
+    LC.sd_slots = field_off(data, "slots"); LC.sd_anims = field_off(data, "animations"); LC.as_tracks = field_off(state, "tracks");
+    LC.an_name = field_off(LC.Animation, "name"); LC.an_timelines = field_off(LC.Animation, "timelines");
+    LC.at_slot = field_off(LC.AttachmentTimeline, "slotIndex"); LC.at_names = field_off(LC.AttachmentTimeline, "attachmentNames");
+    LC.te_anim = field_off(entry, "animation"); LC.te_loop = field_off(entry, "loop"); LC.te_time = field_off(entry, "trackTime"); LC.te_complete = field_off(entry, "Complete");
+    FieldInfo *tl = LC.Animation ? il2cpp_class_get_field_from_name(LC.Animation, "timelines") : NULL;
+    LC.Timelines = tl && il2cpp_class_from_type ? il2cpp_class_from_type(il2cpp_field_get_type(tl)) : NULL;
+    LC.timelines_ctor = LC.Timelines ? il2cpp_class_get_method_from_name(LC.Timelines, ".ctor", 0) : NULL;
+    LC.anim_ctor = LC.Animation ? il2cpp_class_get_method_from_name(LC.Animation, ".ctor", 3) : NULL;
+    LC.find = data ? il2cpp_class_get_method_from_name(data, "FindAnimation", 1) : NULL;
+    const char *t[] = { "System.Int32", "Spine.Animation", "System.Boolean" };
+    LC.set = state ? find_method_sig(state, "SetAnimation", 3, t) : NULL; LC.clear = state ? il2cpp_class_get_method_from_name(state, "ClearTracks", 0) : NULL;
+    LC.ok = weak_handles_ok() && LC.slot_att && LC.sda_data && LC.sg_state && LC.sd_slots && LC.sd_anims && LC.as_tracks && LC.an_name && LC.an_timelines && LC.at_slot && LC.at_names &&
+            LC.te_anim && LC.te_loop && LC.te_time && LC.te_complete && LC.timelines_ctor && LC.anim_ctor && LC.find && LC.set && LC.clear;
+    LOGL(LC.ok ? 0 : 1, BOOT, "capabilities: a costume the game gave a skeleton after its mod was made: %s", LC.ok ? "shown with the game's own art" : "not told apart (a Spine member is missing), the mod stands in for it");
+}
+static later_t *later_of(Il2CppObject *sda) { for (int i = 0; i < g_later_n; i++) if (g_later[i].sda == sda) return &g_later[i]; return NULL; }
+static void later_forget(Il2CppObject *sda) {
+    later_t *l = later_of(sda); if (!l) return;
+    free(l->name); free(l->anim); handle_free(l->by); *l = g_later[--g_later_n];
+}
+static void later_shown(Il2CppObject **slots, int n_slots, Il2CppObject *anim, Il2CppObject **shown) {   // the part each slot shows as the pose starts (a binary skeleton has one string object per name)
+    for (int i = 0; i < n_slots; i++) shown[i] = OBJ_AT(slots[i], LC.slot_att);
+    Il2CppObject **t; int n = exposed_view(OBJ_AT(anim, LC.an_timelines), &t);
+    for (int i = 0; i < n; i++) {
+        if (il2cpp_object_get_class(t[i]) != LC.AttachmentTimeline) continue;
+        int32_t slot = *(int32_t *)((char *)t[i] + LC.at_slot); Il2CppArray *names = (Il2CppArray *)OBJ_AT(t[i], LC.at_names);
+        if (slot < n_slots && names->max_length) shown[slot] = ((Il2CppObject **)ARRAY_DATA(names))[0];
+    }
+}
+// The mod's skeleton was just parsed in place of the game's (`own`): finds the poses of a later costume and gives the
+// mod's skeleton an empty animation for each. True when there are any.
+static bool later_learn(Il2CppObject *sda, Il2CppObject *own, const char *target) {
+    later_forget(sda);
+    Il2CppObject *data = OBJ_AT(sda, LC.sda_data), **theirs, **mods, **slots; if (!data || data == own) return false;
+    int n = exposed_view(OBJ_AT(own, LC.sd_anims), &theirs), n_mod = exposed_view(OBJ_AT(data, LC.sd_anims), &mods), n_slots = exposed_view(OBJ_AT(own, LC.sd_slots), &slots), n_later = 0;
+    if (!n || !n_mod || !n_slots) return false;
+    enum { LACKS, HAS, LATER }; later_t l = { .sda = sda };
+    char (*have)[64] = calloc((size_t)n_mod, 64), (*name)[64] = calloc((size_t)n, 64); uint8_t *kind = calloc((size_t)n, 1);
+    for (int i = 0; i < n_mod; i++) il2str_to_utf8((Il2CppString *)OBJ_AT(mods[i], LC.an_name), have[i], 64);
+    for (int i = 0; i < n; i++) {
+        il2str_to_utf8((Il2CppString *)OBJ_AT(theirs[i], LC.an_name), name[i], 64);
+        for (int k = 0; k < n_mod && !kind[i]; k++) if (!strcmp(name[i], have[k])) kind[i] = HAS;
+        if (!kind[i] && bd2_pose_is_later(name[i], have, n_mod)) { kind[i] = LATER; n_later++; }
+    }
+    if (n_later) {
+        Il2CppObject **shown = calloc((size_t)n * (size_t)n_slots, sizeof *shown); int usual = 0;
+        for (int i = 0; i < n; i++) {
+            if (kind[i] == LACKS) continue;
+            Il2CppObject **s = shown + (size_t)i * (size_t)n_slots; int parts = 0; later_shown(slots, n_slots, theirs[i], s);
+            for (int k = 0; k < n_slots; k++) parts += s[k] != NULL;
+            if (kind[i] == HAS && parts > usual) usual = parts;
+        }
+        l.name = calloc((size_t)n_later, 64); l.anim = calloc((size_t)n_later, sizeof *l.anim);
+        Il2CppObject *list = OBJ_AT(data, LC.sd_anims), *nothing = new_object(LC.Timelines, LC.timelines_ctor, NULL, "ExposedList<Timeline>");
+        for (int i = 0; i < n; i++) {
+            if (kind[i] != LATER) continue;
+            int fresh = 0;
+            for (int k = 0; k < n_slots; k++) {
+                Il2CppObject *part = shown[(size_t)i * (size_t)n_slots + (size_t)k]; bool known = !part;
+                for (int j = 0; j < n && !known; j++) known = kind[j] == HAS && shown[(size_t)j * (size_t)n_slots + (size_t)k] == part;
+                fresh += !known;
+            }
+            if (!usual || fresh * 2 < usual) continue;
+            float duration = 0; void *a[3] = { il2cpp_string_new(name[i]), nothing, &duration }; Il2CppObject *empty = new_object(LC.Animation, LC.anim_ctor, a, "Spine.Animation");
+            a[0] = empty; if (!empty || !invoke_noexc(obj_method(list, "Add", 1), list, a, "ExposedList<Animation>.Add")) continue;
+            memcpy(l.name[l.n], name[i], 64); l.anim[l.n++] = empty;
+        }
+        free(shown);
+    }
+    free(have); free(name); free(kind);
+    later_t *grown = l.n ? realloc(g_later, (size_t)(g_later_n + 1) * sizeof *g_later) : NULL;
+    if (!grown) { free(l.name); free(l.anim); return false; }
+    snprintf(l.target, sizeof l.target, "%s", target); g_later = grown; g_later[g_later_n++] = l;
+    static char said[64]; if (strcmp(said, target)) { snprintf(said, sizeof said, "%s", target); LOG(SPINE, "%s: the game gave this skeleton a costume after the mod was made (%d pose(s), %s to %s): its own art shows while one of them plays", target, l.n, l.name[0], l.name[l.n - 1]); }
+    return true;
+}
+// What a component plays, by name: its AnimationState is a new one after each Initialize.
+typedef struct { Il2CppObject *name, *complete; float time; bool loop; } track_t;
+enum { TRACKS = 8 };
+static int tracks_take(Il2CppObject *graphic, track_t *t) {
+    Il2CppObject *state = OBJ_AT(graphic, LC.sg_state), **e; int n = state ? exposed_view(OBJ_AT(state, LC.as_tracks), &e) : 0; if (n > TRACKS) n = TRACKS;
+    for (int i = 0; i < n; i++) {
+        Il2CppObject *an = e[i] ? OBJ_AT(e[i], LC.te_anim) : NULL;
+        t[i] = an ? (track_t){ OBJ_AT(an, LC.an_name), OBJ_AT(e[i], LC.te_complete), *(float *)((char *)e[i] + LC.te_time), *(bool *)((char *)e[i] + LC.te_loop) } : (track_t){ 0 };
+    }
+    return n;
+}
+static void tracks_put(Il2CppObject *graphic, Il2CppObject *sda, const track_t *t, int n) {
+    Il2CppObject *state = OBJ_AT(graphic, LC.sg_state), *data = OBJ_AT(sda, LC.sda_data); if (!state || !data) return;
+    invoke(LC.clear, state, NULL, "AnimationState.ClearTracks");
+    for (int32_t i = 0; i < n; i++) {
+        void *f[1] = { t[i].name }; Il2CppObject *an = t[i].name ? invoke(LC.find, data, f, "SkeletonData.FindAnimation") : NULL; if (!an) continue;
+        bool loop = t[i].loop; void *a[3] = { &i, an, &loop }; Il2CppObject *e = invoke(LC.set, state, a, "AnimationState.SetAnimation"); if (!e) continue;
+        *(float *)((char *)e + LC.te_time) = t[i].time;
+        if (t[i].complete) { void **slot = (void **)((char *)e + LC.te_complete); if (il2cpp_gc_wbarrier_set_field) il2cpp_gc_wbarrier_set_field(e, slot, t[i].complete); else *slot = t[i].complete; }
+    }
+}
+static void dm_swap_graphic(Il2CppObject *self, Il2CppObject *sda, const char *who);
+static void later_frame(Il2CppObject *self, Il2CppObject *sda) {   // every frame, before the component's own update
+    later_t *l = later_of(sda); if (!l) return;
+    Il2CppObject *state = OBJ_AT(self, LC.sg_state), **e; int n = state ? exposed_view(OBJ_AT(state, LC.as_tracks), &e) : 0, asked = -1;
+    for (int i = 0; i < n && asked < 0; i++) for (int k = 0; e[i] && k < l->n && asked < 0; k++) if (OBJ_AT(e[i], LC.te_anim) == l->anim[k]) asked = k;
+    if (l->own == (asked >= 0)) return;
+    track_t t[TRACKS]; int n_tracks = tracks_take(self, t);
+    if (!l->own) {
+        LOG(SPINE, "%s: the pose '%s' is of a costume the mod does not know: the game's own art while it plays", l->target, l->name[asked]);
+        restore_where(pred_sda, sda, "a pose of a costume the mod does not know", true);
+        Il2CppObject *data = OBJ_AT(sda, LC.sda_data);
+        for (int k = 0; k < l->n; k++) { void *a[1] = { il2cpp_string_new(l->name[k]) }; l->anim[k] = data ? invoke(LC.find, data, a, "SkeletonData.FindAnimation") : NULL; }
+        l->own = true; handle_free(l->by); l->by = il2cpp_gchandle_new_weakref(self, false);
+    } else {
+        Il2CppObject *by = il2cpp_gchandle_get_target(l->by);
+        if (by != self && by && obj_alive(by)) return;   // another component on the same asset: the one that asked decides
+        l->own = false; dm_swap_graphic(self, sda, "SkeletonGraphic.Update (the later costume's pose ended)");
+    }
+    tracks_put(self, sda, t, n_tracks);
+}
 // A SkeletonGraphic whose asset is new or changed since the last look: swap the asset; if it had been parsed vanilla
 // already, make the component parse it again before the caller builds its mesh.
 static void dm_check_swap_graphic(Il2CppObject *self, const char *who) {
@@ -2605,12 +2758,17 @@ static void dm_check_swap_graphic(Il2CppObject *self, const char *who) {
     bool fresh; dm_seen_t *e = dm_seen_slot(self, &fresh);
     uint64_t ep = dm_epoch();
     bool again = !fresh && e->sda == sda && e->epoch != ep;   // the same asset, but the mods changed since the last look
-    if (!fresh && e->sda == sda && !again) return;
+    if (!fresh && e->sda == sda && !again) { if (g_later_n) later_frame(self, sda); return; }
     e->sda = sda; e->epoch = ep;
     if (fresh) dm_note_prefab(self);
     if (!sda) return;
     char whob[64]; if (again) { snprintf(whob, sizeof whob, "%s (mods changed)", who); who = whob; }
+    dm_swap_graphic(self, sda, who);
+    later_frame(self, sda);
+}
+static void dm_swap_graphic(Il2CppObject *self, Il2CppObject *sda, const char *who) {
     record_t van; bool before = record_find_live(sda, &van);
+    Il2CppObject *own = LC.ok && !before ? OBJ_AT(sda, LC.sda_data) : NULL; track_t t[TRACKS]; int n_tracks = own ? tracks_take(self, t) : 0;
     swap_note_t note; replace_spine_data(sda, self, who, &note);
     char extra[200] = ""; int level = 0;
     if (!before && record_find_live(sda, &van)) {
@@ -2631,6 +2789,8 @@ static void dm_check_swap_graphic(Il2CppObject *self, const char *who) {
 #ifdef BD2_EXT
     if (note.name[0]) ext_mod_skeleton(sda, note.name);
 #endif
+    if (own && !note.replaced) later_forget(sda);   // the asset is the game's
+    else if (own && later_learn(sda, own, note.name)) tracks_put(self, sda, t, n_tracks);
     schedule_spine_tweaks(self);
 }
 static void dmv_SG_Rebuild(Il2CppObject *self, int32_t update, const MethodInfo *mi) { dm_check_swap_graphic(self, "SkeletonGraphic.Rebuild"); dmo_SG_Rebuild(self, update, mi); }
@@ -3129,6 +3289,7 @@ static bool install_data_mode(void) {
     ok &= g;
     // The canvas tick is the loader's only frame tick: scene rules, texture eviction, the bake, the memory lines,
     // icons and character data all run from it.
+    resolve_later();
     if (resolve_tweaks()) {
         R.tweaks_ok = patch_method(R.Canvas_SendWillRenderCanvases, (void *)dm_Canvas_Tick, (void **)&dmo_Canvas_Tick, "Canvas.SendWillRenderCanvases", BD2_HOOK_CANVAS);
         if (!R.tweaks_ok) LOGW(HOOK, "Canvas.SendWillRenderCanvases: not redirected: no frame tick, so scene rules, texture eviction, the bake, memory lines, icons and character data are off");

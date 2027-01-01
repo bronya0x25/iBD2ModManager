@@ -1356,9 +1356,9 @@ class FormViewController: UIViewController, UITableViewDelegate, UISearchBarDele
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        // tiles are rendered images: redraw them for the new appearance
+        // The controller gets the new appearance before its cells. Let their traits update before rendering tiles.
         if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, isViewLoaded {
-            refreshVisible(force: true)
+            DispatchQueue.main.async { [weak self] in self?.refreshVisible(force: true) }
         }
     }
 

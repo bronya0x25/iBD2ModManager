@@ -1,14 +1,47 @@
 {
  "schema": 1,
  "page": "https://bronya0x25.github.io/iBD2ModManager/",
- "latest": "0.9.1",
+ "latest": "0.9.2",
  "loader": {
-  "version": "0.9.1",
-  "tag": "v0.9.1",
+  "version": "0.9.2",
+  "tag": "v0.9.2",
   "file": "libbd2modloader.dylib",
-  "sha256": "2f192d8badba9de6264bb62cc529ba317d506e5db5d50ecbc71f25fe082a36e8"
+  "sha256": "1cbc416e6c8d32b6e3a778f9512d664b284107a8ebb60dce4042ae65640cc3a1"
  },
  "versions": [
+  {
+   "version": "0.9.2",
+   "tag": "v0.9.2",
+   "date": "2027-01-01",
+   "prerelease": true,
+   "title": "GitHub backup for update checks",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "If the manager cannot check for updates on GitLab, it now tries GitHub automatically."
+    },
+    {
+     "kind": "heading",
+     "text": "Changed"
+    },
+    {
+     "kind": "item",
+     "text": "Automatic checks and the refresh button in Settings both try GitLab first. If GitHub supplies the update, Get the Update opens the GitHub patcher on iPhone and iPad or the GitHub release on Mac."
+    },
+    {
+     "kind": "item",
+     "text": "Settings › About links to both official repositories, GitLab and GitHub."
+    },
+    {
+     "kind": "heading",
+     "text": "Fixed"
+    },
+    {
+     "kind": "item",
+     "text": "Settings icons now change color when you switch between light and dark mode with the panel open."
+    }
+   ]
+  },
   {
    "version": "0.9.1",
    "tag": "v0.9.1",

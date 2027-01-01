@@ -2,7 +2,7 @@
 // found at runtime.
 //
 // The extension is an Objective-C visible class named `BD2ExtensionPages` that conforms to ExtensionPageProvider; it is
-// looked up with NSClassFromString. Its two class methods:
+// looked up with NSClassFromString. It may supply a Game Tweaks subclass with extra sections. Its class methods:
 //   pages() -> [[String: Any]]                     one dictionary per page, in display order:
 //                                                    "key"          String   route name, unique
 //                                                    "title"        String   row title
@@ -21,6 +21,7 @@ import UIKit
 
 @MainActor
 @objc protocol ExtensionPageProvider {
+    @objc optional static var gameTweaks: GameTweaksViewController.Type { get }
     static func pages() -> [[String: Any]]
     static func make(_ key: String) -> UIViewController?
 }
@@ -39,6 +40,9 @@ enum ExtensionPages {
 
     /// The provider class, when this build has one.
     private static let provider: ExtensionPageProvider.Type? = NSClassFromString("BD2ExtensionPages") as? ExtensionPageProvider.Type
+
+    /// A build can append sections to the same Game Tweaks page.
+    static var gameTweaks: GameTweaksViewController.Type { provider?.gameTweaks ?? GameTweaksViewController.self }
 
     /// The extension's pages (read again on every call: titles follow the language, values the state).
     static var pages: [Page] {

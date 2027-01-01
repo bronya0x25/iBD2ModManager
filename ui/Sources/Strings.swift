@@ -150,6 +150,10 @@ enum L: CaseIterable {
         defaultChoice, automatic, automaticValue, modsFolder, secAbout, version, versionWithLoader, gameVersion,
         acknowledgements, diagnostics,
         creditBrownDustX, creditSpine, officialRepository, buyMeACoffee, supportProject
+    // MARK: Game Tweaks
+    case gameTweaks, nOn, tweaksLocalFooter, tweaksWriteFailedTitle, tweaksWriteFailedMessage,
+        secLevel, level, levelDefault, levelFooter, levelPendingFooter, levelUnavailableFooter,
+        returnToTitleTitle, returnToTitleMessage, returnNow, later, returnToTitle, showVoiceActors, voiceActorsFooter
     // MARK: Memory (Settings > Memory)
     case secMemory, memoryLimit, memoryLimitFooter, memLimitLoweredValue, memTimeline, memTimelineSpan, memTimelineEmpty, memTimelineNow, memEventWarning, memEventCritical, memEventAppWarning, memEventEvicted, memSeriesGame, memSeriesMods, memUsableLimit, memTimelineAX, memTimelineAXLimit, memIOSLimit, memFootprint, memWarnings, memEvicted, memNotReported,
         mib, memPeak,
@@ -374,6 +378,26 @@ extension L {
         case .versionWithLoader: return ["{0} (loader {1})", "{0} (로더 {1})", "{0}（ローダー {1}）", "{0}（加载器 {1}）", "{0}（載入器 {1}）"]
         case .gameVersion: return ["Game Version", "게임 버전", "ゲームのバージョン", "游戏版本", "遊戲版本"]
         case .acknowledgements: return ["Acknowledgements", "감사의 글", "謝辞", "致谢", "致謝"]
+        // MARK: Game Tweaks
+        case .gameTweaks: return ["Game Tweaks", "게임 조정", "ゲーム調整", "游戏调整", "遊戲調整"]
+        case .nOn: return ["{0} on", "{0}개 켬", "{0} 件オン", "已开启 {0} 项", "已開啟 {0} 項"]
+        case .tweaksLocalFooter: return ["These settings apply only on this device.", "이 설정은 이 기기에만 적용됩니다.", "この設定はこの端末にのみ適用されます。", "这些设置仅在本机生效。", "這些設定僅在本機生效。"]
+        case .tweaksWriteFailedTitle: return ["Could not save the change", "변경 사항을 저장하지 못했습니다", "変更を保存できませんでした", "无法保存更改", "無法儲存變更"]
+        case .tweaksWriteFailedMessage: return ["The previous settings stay in effect. Logs in Settings shows the reason.", "이전 설정이 그대로 유지됩니다. 이유는 설정의 로그에서 확인하세요.", "以前の設定のままです。理由は設定の「ログ」で確認できます。", "仍沿用之前的设置。原因可在“设置”中的“日志”查看。", "仍沿用之前的設定。原因可在「設定」中的「日誌」查看。"]
+        case .secLevel: return ["Level of Expression", "표현 수위", "表現レベル", "内容表现尺度", "內容表現尺度"]
+        case .level: return ["Level", "수위", "レベル", "尺度", "尺度"]
+        case .levelDefault: return ["Default", "기본", "デフォルト", "默认", "預設"]
+        case .levelFooter: return ["Applies to both art and voice.", "일러스트와 보이스에 모두 적용됩니다.", "イラストとボイスの両方に適用されます。", "同时应用于立绘与语音。", "同時套用於立繪與語音。"]
+        case .levelPendingFooter: return ["Applies at the title screen.", "타이틀 화면에서 적용됩니다.", "タイトル画面で適用されます。", "将在标题画面生效。", "將在標題畫面生效。"]
+        case .levelUnavailableFooter: return ["Not available in this game version.", "이 게임 버전에서는 사용할 수 없습니다.", "このバージョンのゲームでは使えません。", "此游戏版本无法使用。", "此遊戲版本無法使用。"]
+        case .returnToTitleTitle: return ["Return to Title Screen?", "타이틀 화면으로 돌아갈까요?", "タイトル画面に戻りますか？", "要返回标题画面吗？", "要返回標題畫面嗎？"]
+        case .returnToTitleMessage: return ["The new level applies there.", "새 수위는 타이틀 화면에서 적용됩니다.", "新しいレベルはタイトル画面で適用されます。", "新的尺度会在标题画面生效。", "新的尺度會在標題畫面生效。"]
+        case .returnNow: return ["Return Now", "지금 돌아가기", "今すぐ戻る", "立即返回", "立即返回"]
+        case .later: return ["Later", "나중에", "あとで", "稍后", "稍後"]
+        case .returnToTitle: return ["Return to Title Screen", "타이틀 화면으로 돌아가기", "タイトル画面に戻る", "返回标题画面", "返回標題畫面"]
+        case .showVoiceActors: return ["Show Voice Actor Names", "성우 이름 표시", "声優名を表示", "显示声优姓名", "顯示聲優姓名"]
+        case .voiceActorsFooter: return ["Show the usual voice credits even when R18 is selected.", "R18에서도 기존 성우 이름을 표시합니다.", "R18 でも通常の声優名を表示します。", "选择 R18 时也显示原版声优姓名。", "選擇 R18 時也顯示原版聲優姓名。"]
+
         // MARK: Memory
         case .secMemory: return ["Memory", "메모리", "メモリ", "内存", "記憶體"]
         case .memoryLimit: return ["Memory Limit", "메모리 한도", "メモリ上限", "内存上限", "記憶體上限"]

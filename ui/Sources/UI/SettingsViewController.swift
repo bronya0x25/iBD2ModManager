@@ -10,7 +10,7 @@
 //                (bd2ml_health headline + footprint; tap → Diagnostics with bd2ml_status_detail), Logs (the log page,
 //                LogViewController) and Export Diagnostics
 //                (a fresh memory census first, then the zip: DiagnosticsExport); Manage Mods Storage (the size of the mods
-//                and their caches once read, StorageViewController); Pause Mods (kept across launches); then one
+//                and their caches once read, StorageViewController); Pause Mods (kept across launches), Game Tweaks, then one
 //                section per extension page that is not a tab of its own (ExtensionPages), without a caption.
 //   Memory       one group, nothing to set (the memory limit and the cache budget are always automatic, API 21): the
 //                timeline (MemoryTimeline.swift: the game's and the mods' memory stacked, the usable limit, the memory
@@ -164,6 +164,14 @@ final class SettingsViewController: FormViewController {
             if ModStore.shared.paused != on { ModStore.shared.setPaused(on) }
         }
 
+        let count = ExtensionPages.gameTweaks.switchesOn
+        var tweaks = FormRow(id: "tweaks", title: L.gameTweaks.s, style: .value)
+        tweaks.value = count == 0 ? L.off.s : L.nOn.f("\(count)")
+        tweaks.symbol = "slider.horizontal.3"
+        tweaks.tile = .systemPink
+        tweaks.accessory = .disclosure
+        tweaks.action = { [weak self] in self?.push(ExtensionPages.gameTweaks.init()) }
+
         let extensions = ExtensionPages.pages.filter { !$0.isTab }.map { p -> FormSection in
             var r = FormRow(id: "ext." + p.key, title: p.title, style: p.value == nil ? .plain : .value)
             r.value = p.value
@@ -188,7 +196,8 @@ final class SettingsViewController: FormViewController {
         manager.headerKeepsCase = true
         return [manager,
                 FormSection(id: "storage", rows: [storage]),
-                FormSection(id: "pause", rows: [pause])] + extensions
+                FormSection(id: "pause", rows: [pause]),
+                FormSection(id: "tweaks", rows: [tweaks])] + extensions
     }
 
     /// Mods Folder: opens it in Finder under PlayCover and in the Files app on iPhone / iPad; the path is shown relative

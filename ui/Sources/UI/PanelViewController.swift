@@ -277,6 +277,7 @@ final class PanelViewController: UIViewController, UITabBarControllerDelegate {
     private static func page(_ name: String) -> UIViewController? {
         switch name {
         case "language": return LanguageViewController()
+        case "tweaks": return ExtensionPages.gameTweaks.init()
         case "log": return LogViewController()
         case "diagnostics": return DiagnosticsViewController()
         case "acknowledgements": return AcknowledgementsViewController()

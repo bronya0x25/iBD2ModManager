@@ -23,7 +23,7 @@ import UIKit
 enum DiagnosticsExport {
     /// manager.db keys the core reads (bd2ml.h, "Manager preferences").
     static let coreKeys = ["vanilla_pages", "bake_pages", "bake_parallel", "astc_block", "trim_mb",
-                           "convert_skel"]
+                           "convert_skel", "resource_level", "voice_actor_names"]
     private static let maxFileBytes = 64 << 20
     private static let maxValueBytes = 64 << 10
 

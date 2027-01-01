@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #define BD2_HIDDEN __attribute__((visibility("hidden")))
-#define BD2ML_LOADER_VERSION "0.9.0"
+#define BD2ML_LOADER_VERSION "0.9.1"
 
 // ---------------------------------------------------------------- api.c: paths, log, lock, state ----
 BD2_HIDDEN const char *bd2_disabled_path(void);     // <base>/disabled: the marker of the former Load Mods at Launch, deleted at launch (0.7.1)

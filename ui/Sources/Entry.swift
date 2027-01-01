@@ -90,7 +90,7 @@ private func onMain(_ body: @escaping @MainActor () -> Void) {
 }
 
 enum BD2UIInfo {
-    static let version = "0.9.1"
+    static let version = "0.9.2"
     /// When the UI was bootstrapped (the core's constructor: about process start), for "… s after start" in the log.
     static let startedAt = CACurrentMediaTime()
 }

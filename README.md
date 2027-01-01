@@ -18,7 +18,8 @@ Free forever. No jailbreak. Fully local. Nothing about your account, progress or
 * **PC mods, ready to use.** Mods made for BrownDustX (the PC mod loader) work out of the box. Bring your PC's whole `mods/` folder over to your phone as it is, and game on!
 * **Feature-packed mod manager.** Browse your mods by character, switch between several mods of the same character, preview them, and easily manage duplicates and errors.
 * **Built for iDevices.** Textures are efficiently compressed into the game's native format and cached. Paired with adaptive memory management, they let full-quality PC mods load in a flash on your iDevices.
-* **Settings apply on-the-fly.** Switch a mod on or off any time you'd like, no restart needed. Want a break from mods? Pause Mods keeps every mod off, even after the game restarts, until you turn it off again.
+* **Switch mods while you play.** Switch a mod on or off any time you'd like, no restart needed. Want a break from mods? Pause Mods keeps every mod off, even after the game restarts, until you turn it off again.
+* **Settings › Game Tweaks.** Under **Level of Expression**, choose **Default** or **R18** for art and voice. The change takes effect when you return to the title screen or restart the game. R18 is available only when the game includes those files. Turn on **Show Voice Actor Names** to keep the usual credits at either level.
 * **Your language.** Supports: English, 한국어, 日本語, 简体中文, 繁體中文.
 
 ## Install
@@ -167,7 +168,7 @@ No. Switching a mod off brings the game's own art back at once, and switching on
 <details>
 <summary><b>Is this safe for my account?</b></summary>
 
-The loader changes only what the game draws on your screen. It sends nothing anywhere, changes no game files and never touches your account, progress or purchases. To check for updates, the manager reads a small public file at launch and every 12 hours. It tries GitLab first and only contacts GitHub if that check fails. Even so, modding is not something the game's makers endorse and may be against its terms of service. That risk is yours, as the user agreement below says. In-app purchases do not work in a sideloaded app: keep the original App Store app for those.
+The loader changes how the game looks and sounds on your device. It sends nothing anywhere, changes no game files and never touches your account, progress or purchases. To check for updates, the manager reads a small public file at launch and every 12 hours. It tries GitLab first and only contacts GitHub if that check fails. Even so, modding is not something the game's makers endorse and may be against its terms of service. That risk is yours, as the user agreement below says. In-app purchases do not work in a sideloaded app: keep the original App Store app for those.
 </details>
 
 <details>

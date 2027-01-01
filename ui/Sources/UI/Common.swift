@@ -591,13 +591,17 @@ enum Tiles {
 /// Marks SF Symbols does not have, drawn from SVG path data (no image files). Use the name as `FormRow.symbol` with a
 /// `tile`, and Tiles draws it white in the tile.
 enum Glyphs {
-    /// The GitLab mark, for the official repository (Settings › About).
     static let gitlab = "glyph.gitlab"
-    /// GitLab's orange, the same in light and dark mode.
     static let gitlabTile = UIColor(red: 0.99, green: 0.43, blue: 0.15, alpha: 1)
 
-    /// GitLab's mark in a 16×16 box (its arcs written as curves, which is all `parse` reads).
+    static let github = "glyph.github"
+    /// GitHub's mark color: near-black, lifted in dark mode so the tile stands out from the cell.
+    static let githubTile = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.27, green: 0.30, blue: 0.34, alpha: 1)
+                                                                      : UIColor(red: 0.14, green: 0.16, blue: 0.18, alpha: 1) }
+
+    /// Both marks use a 16×16 box with arcs written as curves.
     private static let paths: [String: String] = [
+        github: "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38C13.71 14.53 16 11.54 16 8c0-4.42-3.58-8-8-8z",
         gitlab: "M15.734 6.395L15.711 6.338L13.533 0.654C13.489 0.543 13.411 0.448 13.309 0.384C13.101 0.255 12.835 0.27 12.643 0.42C12.55 0.496 12.482 0.598 12.449 0.713L10.979 5.212L5.025 5.212L3.555 0.713C3.523 0.598 3.455 0.495 3.361 0.419C3.169 0.269 2.902 0.255 2.695 0.384C2.594 0.448 2.515 0.542 2.471 0.653L0.289 6.334L0.267 6.392C-0.377 8.075 0.17 9.98 1.608 11.065L1.616 11.071L1.636 11.085L4.953 13.57L6.595 14.812L7.594 15.567C7.835 15.749 8.167 15.749 8.407 15.567L9.407 14.812L11.048 13.57L14.386 11.07L14.394 11.064C15.829 9.979 16.375 8.076 15.734 6.395Z"
     ]
     private static let viewBox: CGFloat = 16

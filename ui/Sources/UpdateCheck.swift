@@ -35,7 +35,7 @@ import UIKit
 final class UpdateCheck {
     static let shared = UpdateCheck()
 
-    static let manifestURL = BD2UIInfo.manifestURL
+    static let manifestURL = ProjectSite.gitlab.manifestURL
     private static let launchDelay: TimeInterval = 3
     private static let interval: TimeInterval = 12 * 3600
     private static let retryAfterFailure: TimeInterval = 3600
@@ -191,10 +191,10 @@ final class UpdateCheck {
         let known = latest.map { "\($0.version) available" } ?? "no update known"
         if ModStore.isMac, let v = latest?.version {
             Core.log(.ui, "\(source): opening the release page of \(v)")
-            ModStore.shared.openWebPage(BD2UIInfo.releaseURL(v))
+            ModStore.shared.openWebPage(ProjectSite.gitlab.releaseURL(v))
         } else {
             Core.log(.ui, "\(source): opening the patcher page (\(known))")
-            ModStore.shared.openWebPage(BD2UIInfo.patcherURL)
+            ModStore.shared.openWebPage(ProjectSite.gitlab.patcherURL)
         }
     }
 

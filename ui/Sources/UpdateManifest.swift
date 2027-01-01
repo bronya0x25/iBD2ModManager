@@ -133,7 +133,7 @@ struct UpdateManifest {
         let c = current.parts
         let minor = "\(c[0]).\(c[1] + 1).0", patch = "\(c[0]).\(c[1]).\(c[2] + 1)"
         let json = """
-        {"schema":1,"page":"https://bronya0x25.gitlab.io/iBD2ModManager/","latest":"\(minor)","versions":[
+        {"schema":1,"latest":"\(minor)","versions":[
          {"version":"\(minor)","tag":"v\(minor)","date":"2026-12-14","prerelease":false,
           "title":"Faster imports and a calmer Mods tab","blocks":[
            {"kind":"text","text":"This release makes large mod packs quicker to bring in and easier to find your way around."},

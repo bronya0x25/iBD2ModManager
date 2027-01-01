@@ -91,20 +91,6 @@ private func onMain(_ body: @escaping @MainActor () -> Void) {
 
 enum BD2UIInfo {
     static let version = "0.9.1"
-    /// The project's site: the patcher page with versions.json beside it. It is the only address the manager knows.
-    /// The repository and the release pages are paths on it that redirect to where the project is hosted
-    /// (web/_redirects), so a build that is already installed still finds them after the hosting moved.
-    static let siteURL = URL(string: "https://bronya0x25.gitlab.io/iBD2ModManager/")!
-    /// The patcher page, where an update is put in (the update sheet's Get the Update, Settings › Update Available).
-    static let patcherURL = siteURL
-    /// The published versions with their notes, for the update check (tools/versions_json.mjs writes it).
-    static let manifestURL = siteURL.appendingPathComponent("versions.json")
-    /// The official repository (Settings › About › Official Repository).
-    static let repositoryURL = siteURL.appendingPathComponent("source")
-    /// A release's page, where a Mac (PlayCover) gets the new loader: the zip with bd2inject.py.
-    static func releaseURL(_ version: String) -> URL {
-        siteURL.appendingPathComponent("release").appendingPathComponent("v\(version)")
-    }
     /// When the UI was bootstrapped (the core's constructor: about process start), for "… s after start" in the log.
     static let startedAt = CACurrentMediaTime()
 }

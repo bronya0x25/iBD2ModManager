@@ -23,7 +23,7 @@
 //   Overlay      floating button and its position, the keyboard shortcut (recorded on this page through a hidden first
 //                responder, ShortcutRecorder) and the three-finger gesture (ToggleInput.swift); OverlayManager applies a
 //                change at once.
-//   About        Game Version, Official Repository (GitLab, in the browser), Buy Me a Coffee (the project's page, in the
+//   About        Game Version, GitLab and GitHub repositories, Buy Me a Coffee (the project's page, in the
 //                browser), User Agreement (AgreementViewController:
 //                the text accepted at the first launch, OverlayWindow.swift, and when), acknowledgements.
 // Every preference lives in manager.db (Prefs).
@@ -417,14 +417,17 @@ final class SettingsViewController: FormViewController {
         game.value = s.gameVersion.isEmpty || s.gameVersion == "?" ? L.unknown.s : s.gameVersion
         game.symbol = "gamecontroller.fill"
         game.tile = .systemPurple
-        var repo = FormRow(id: "repo", title: L.officialRepository.s, style: .subtitle)
-        repo.subtitle = "GitLab"
-        repo.symbol = Glyphs.gitlab
-        repo.tile = Glyphs.gitlabTile
-        repo.accessory = .external
-        repo.action = {
-            Core.log(.ui, "settings: opening the official repository")
-            ModStore.shared.openWebPage(BD2UIInfo.repositoryURL)
+        let repositories = ProjectSite.allCases.map { site -> FormRow in
+            var row = FormRow(id: "repo.\(site.rawValue)", title: site.rawValue, style: .subtitle)
+            row.subtitle = L.officialRepository.s
+            row.symbol = site == .gitlab ? Glyphs.gitlab : Glyphs.github
+            row.tile = site == .gitlab ? Glyphs.gitlabTile : Glyphs.githubTile
+            row.accessory = .external
+            row.action = {
+                Core.log(.ui, "settings: opening the repository on \(site.rawValue)")
+                ModStore.shared.openWebPage(site.repositoryURL)
+            }
+            return row
         }
         var coffee = FormRow(id: "coffee", title: L.buyMeACoffee.s, style: .subtitle)
         coffee.subtitle = L.supportProject.s
@@ -445,13 +448,7 @@ final class SettingsViewController: FormViewController {
         ack.tile = .systemPink
         ack.accessory = .disclosure
         ack.action = { [weak self] in self?.push(AcknowledgementsViewController()) }
-        return FormSection(id: "about", header: L.secAbout.s, rows: [
-            game,
-            repo,
-            coffee,
-            agreement,
-            ack,
-        ])
+        return FormSection(id: "about", header: L.secAbout.s, rows: [game] + repositories + [coffee, agreement, ack])
     }
 }
 

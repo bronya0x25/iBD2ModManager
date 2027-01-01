@@ -33,7 +33,7 @@ You need two things: a decrypted copy of the Brown Dust 2 app (an `.ipa` file) a
 
 1. Get a *decrypted copy* of the latest version of Brown Dust 2 (an `.ipa` file). Two places I recommend are [decrypt.day](https://decrypt.day) and [ArmConverter](https://armconverter.com/decryptedappstore) *(I'm not affiliated with either, and I take no responsibility for their reliability).*
 
-2. Open the **[iBD2ModManager Patcher](https://bronya0x25.gitlab.io/iBD2ModManager/)** in the browser of your computer or iDevice. Choose the IPA, then **Patch**, then **Save**. You get a patched copy named `<original name>-ibd2mm.ipa`.
+2. Open the **[iBD2ModManager Patcher](https://bronya0x25.gitlab.io/iBD2ModManager/)** ([GitHub mirror](https://bronya0x25.github.io/iBD2ModManager/)) in the browser of your computer or iDevice. Choose the IPA, then **Patch**, then **Save**. You get a patched copy named `<original name>-ibd2mm.ipa`.
 
 3. Install the patched `…-ibd2mm.ipa` with AltStore. If you patched on your computer, transfer the file to your iDevice first.
 
@@ -116,7 +116,7 @@ Open Settings › **Export Diagnostics** and attach the zip to a [problem report
 
 ## Official builds
 
-Only the files on this repository's Releases page and the [patcher page](https://bronya0x25.gitlab.io/iBD2ModManager/) are official. The manager shows its version and build id under Settings › Status. Builds from anywhere else are not iBD2ModManager, whatever they are called (see `NOTICE.md`).
+Only the files on this repository's Releases page and the patcher on [GitLab](https://bronya0x25.gitlab.io/iBD2ModManager/) or [GitHub](https://bronya0x25.github.io/iBD2ModManager/) are official. The manager shows its version and build id under Settings › Status. Builds from anywhere else are not iBD2ModManager, whatever they are called (see `NOTICE.md`).
 
 ## Support
 
@@ -167,7 +167,7 @@ No. Switching a mod off brings the game's own art back at once, and switching on
 <details>
 <summary><b>Is this safe for my account?</b></summary>
 
-The loader changes only what the game draws on your screen. It sends nothing anywhere, changes no game files and never touches your account, progress or purchases. The only thing the manager reads from the internet is a small public file on the patcher page, twice a day, to tell you when a new version is out. Even so, modding is not something the game's makers endorse and may be against its terms of service. That risk is yours, as the user agreement below says. In-app purchases do not work in a sideloaded app: keep the original App Store app for those.
+The loader changes only what the game draws on your screen. It sends nothing anywhere, changes no game files and never touches your account, progress or purchases. To check for updates, the manager reads a small public file at launch and every 12 hours. It tries GitLab first and only contacts GitHub if that check fails. Even so, modding is not something the game's makers endorse and may be against its terms of service. That risk is yours, as the user agreement below says. In-app purchases do not work in a sideloaded app: keep the original App Store app for those.
 </details>
 
 <details>

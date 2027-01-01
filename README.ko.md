@@ -33,7 +33,7 @@
 
 1. 최신 버전 브라운더스트2의 *복호화된 사본*(`.ipa` 파일)을 구하세요. 추천하는 곳은 [decrypt.day](https://decrypt.day)와 [ArmConverter](https://armconverter.com/decryptedappstore) 두 곳이에요 *(저는 두 곳 모두와 아무런 관련이 없으며, 그 신뢰성에 대해서도 책임지지 않아요).*
 
-2. 컴퓨터나 Apple 기기의 브라우저에서 **[iBD2ModManager Patcher](https://bronya0x25.gitlab.io/iBD2ModManager/)** 페이지를 여세요. IPA를 선택하고 **Patch**, **Save**를 차례로 누르세요. `<원래 이름>-ibd2mm.ipa`라는 이름의 패치된 사본이 만들어져요.
+2. 컴퓨터나 Apple 기기의 브라우저에서 **[iBD2ModManager Patcher](https://bronya0x25.gitlab.io/iBD2ModManager/)**([GitHub 미러](https://bronya0x25.github.io/iBD2ModManager/)) 페이지를 여세요. IPA를 선택하고 **Patch**, **Save**를 차례로 누르세요. `<원래 이름>-ibd2mm.ipa`라는 이름의 패치된 사본이 만들어져요.
 
 3. 패치된 `…-ibd2mm.ipa`를 AltStore로 설치하세요. 컴퓨터에서 패치했다면 먼저 파일을 Apple 기기로 옮기세요.
 
@@ -116,7 +116,7 @@ PlayCover에서 게임을 업데이트한 뒤에는 같은 명령을 다시 실�
 
 ## 공식 빌드
 
-이 저장소의 Releases 페이지에 있는 파일과 [패처 페이지](https://bronya0x25.gitlab.io/iBD2ModManager/)만 공식이에요. 모드 관리자의 버전과 빌드 ID는 설정 › 상태에서 확인할 수 있어요. 그 밖의 곳에서 받은 빌드는 이름이 무엇이든 iBD2ModManager가 아니에요(`NOTICE.md` 참고).
+이 저장소의 Releases 페이지에 있는 파일과 [GitLab](https://bronya0x25.gitlab.io/iBD2ModManager/) 또는 [GitHub](https://bronya0x25.github.io/iBD2ModManager/)의 패처 페이지만 공식이에요. 모드 관리자의 버전과 빌드 ID는 설정 › 상태에서 확인할 수 있어요. 그 밖의 곳에서 받은 빌드는 이름이 무엇이든 iBD2ModManager가 아니에요(`NOTICE.md` 참고).
 
 ## 후원
 
@@ -167,7 +167,7 @@ iOS는 앱이 허용된 양보다 메모리를 더 쓰는 순간 앱을 종료�
 <details>
 <summary><b>계정에 안전한가요?</b></summary>
 
-로더는 게임이 화면에 그리는 것만 바꿔요. 어디로도 아무것도 보내지 않고, 게임 파일을 바꾸지 않으며, 계정, 진행 상황, 구매 내역은 절대 건드리지 않아요. 모드 관리자가 인터넷에서 읽어 오는 것은 패처 페이지에 있는 작은 공개 파일 하나뿐이에요. 새 버전이 나왔을 때 알려 주기 위해 하루 두 번 확인해요. 그렇더라도 모딩은 게임 제작사가 인정하는 것이 아니며, 게임의 서비스 약관에 위배될 수 있어요. 아래 이용 약관에 적힌 대로 그 위험은 사용자 본인의 몫이에요. 사이드로딩한 앱에서는 앱 내 구입이 작동하지 않으니, 앱 내 구입은 App Store의 원래 앱에서 하세요.
+로더는 게임이 화면에 그리는 것만 바꿔요. 어디로도 아무것도 보내지 않고, 게임 파일을 바꾸지 않으며, 계정, 진행 상황, 구매 내역은 절대 건드리지 않아요. 모드 관리자는 시작할 때와 그 뒤 12시간마다 작은 공개 파일을 읽어 새 버전이 있는지 확인해요. 먼저 GitLab에서 확인하고, 실패할 때만 GitHub에 접속해요. 그렇더라도 모딩은 게임 제작사가 인정하는 것이 아니며, 게임의 서비스 약관에 위배될 수 있어요. 아래 이용 약관에 적힌 대로 그 위험은 사용자 본인의 몫이에요. 사이드로딩한 앱에서는 앱 내 구입이 작동하지 않으니, 앱 내 구입은 App Store의 원래 앱에서 하세요.
 </details>
 
 <details>

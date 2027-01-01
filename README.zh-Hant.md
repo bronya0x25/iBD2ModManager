@@ -33,7 +33,7 @@
 
 1. 取得最新版《棕色塵埃2》的*解密版*（`.ipa` 檔案）。我推薦兩個地方：[decrypt.day](https://decrypt.day) 和 [ArmConverter](https://armconverter.com/decryptedappstore) *（我和這兩個網站都沒有任何關係，也不為它們的可靠性負責）。*
 
-2. 在電腦或 iPhone、iPad 的瀏覽器中開啟 **[iBD2ModManager 修補工具](https://bronya0x25.gitlab.io/iBD2ModManager/)**。選擇 IPA，接著按 **Patch**，再按 **Save**。你會得到一份修補好的檔案，名稱為 `<原始名稱>-ibd2mm.ipa`。
+2. 在電腦或 iPhone、iPad 的瀏覽器中開啟 **[iBD2ModManager 修補工具](https://bronya0x25.gitlab.io/iBD2ModManager/)**（[GitHub 鏡像](https://bronya0x25.github.io/iBD2ModManager/)）。選擇 IPA，接著按 **Patch**，再按 **Save**。你會得到一份修補好的檔案，名稱為 `<原始名稱>-ibd2mm.ipa`。
 
 3. 用 AltStore 安裝修補好的 `…-ibd2mm.ipa`。如果你是在電腦上修補的，請先把檔案傳到 iPhone 或 iPad 上。
 
@@ -116,7 +116,7 @@ PlayCover 更新遊戲後，請再執行一次同樣的指令。若要解除安�
 
 ## 官方版本
 
-只有本儲存庫 Releases 頁面上的檔案和[修補工具頁面](https://bronya0x25.gitlab.io/iBD2ModManager/)才是官方版本。管理器會在「設定 › 狀態」中顯示它的版本和建置 ID。從其他地方取得的建置版本都不是 iBD2ModManager，不管它叫什麼名字（請參閱 `NOTICE.md`）。
+只有本儲存庫 Releases 頁面上的檔案和 [GitLab](https://bronya0x25.gitlab.io/iBD2ModManager/) 或 [GitHub](https://bronya0x25.github.io/iBD2ModManager/) 上的修補工具頁面才是官方版本。管理器會在「設定 › 狀態」中顯示它的版本和建置 ID。從其他地方取得的建置版本都不是 iBD2ModManager，不管它叫什麼名字（請參閱 `NOTICE.md`）。
 
 ## 支持
 
@@ -167,7 +167,7 @@ App 用的記憶體一旦超過允許的量，iOS 就會立刻把它關閉，而
 <details>
 <summary><b>這對我的帳號安全嗎？</b></summary>
 
-載入器只會改變遊戲畫在你螢幕上的內容。它不會傳送任何資料，不會修改任何遊戲檔案，也絕不會動到你的帳號、進度或購買內容。管理器唯一會從網路讀取的，是修補工具頁面上的一個小型公開檔案，每天兩次，用來通知你有新版本推出。即便如此，修改遊戲並不是遊戲開發商認可的行為，也可能違反其服務條款。這個風險由你自行承擔，正如下方的使用者協議所述。側載的 App 無法使用 App 內購買：需要購買時，請保留從 App Store 下載的原版 App。
+載入器只會改變遊戲畫在你螢幕上的內容。它不會傳送任何資料，不會修改任何遊戲檔案，也絕不會動到你的帳號、進度或購買內容。管理器會在啟動時和之後每隔 12 小時讀取一個很小的公開檔案，檢查是否有新版本。它會先連線到 GitLab，只有檢查失敗時才會連線到 GitHub。即便如此，修改遊戲並不是遊戲開發商認可的行為，也可能違反其服務條款。這個風險由你自行承擔，正如下方的使用者協議所述。側載的 App 無法使用 App 內購買：需要購買時，請保留從 App Store 下載的原版 App。
 </details>
 
 <details>

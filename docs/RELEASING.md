@@ -2,12 +2,14 @@
 
 A release is an annotated Git tag `v<version>` on the commit that sets that version, plus a GitLab release on that tag. The files attached to the release are built from the tag by `tools/release.sh`, so every download traces back to one commit.
 
-The project is hosted on GitLab:
+GitLab is the primary host.
 
 - **The project** has the repository, the issues and the releases: https://gitlab.com/bronya0x25/iBD2ModManager
 - **GitLab Pages** has the patcher page, with the newest release's iOS loader and `versions.json` beside it: https://bronya0x25.gitlab.io/iBD2ModManager/
 
-The page's address is the only one built into the manager. The manager opens the repository and a release's page through paths on the page (`source` and `release/<tag>` in `web/_redirects`), so the repository can move without a new build. The pipeline in `.gitlab-ci.yml` publishes the page. It builds it with `tools/site.sh`.
+The manager checks GitLab Pages first. If it cannot fetch or read `versions.json`, it tries [GitHub Pages](https://bronya0x25.github.io/iBD2ModManager/). It opens the patcher on the site that supplied the update, or the corresponding release on Mac. Settings › About links to both repositories. The URLs live in `ui/Sources/ProjectSite.swift`. Keep the GitLab Pages redirects in `web/_redirects` working for installed builds.
+
+The pipeline in `.gitlab-ci.yml` builds GitLab Pages with `tools/site.sh`. The [GitHub mirror](https://github.com/bronya0x25/iBD2ModManager) is published separately. When mirroring a release, copy the same tag, release notes and three attached files, then update the patcher on the `gh-pages` branch. Check that both sites report the same loader version and SHA-256 in `versions.json`.
 
 ## Once
 

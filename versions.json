@@ -1,0 +1,174 @@
+{
+ "schema": 1,
+ "page": "https://bronya0x25.github.io/iBD2ModManager/",
+ "latest": "0.9.1",
+ "loader": {
+  "version": "0.9.1",
+  "tag": "v0.9.1",
+  "file": "libbd2modloader.dylib",
+  "sha256": "2f192d8badba9de6264bb62cc529ba317d506e5db5d50ecbc71f25fe082a36e8"
+ },
+ "versions": [
+  {
+   "version": "0.9.1",
+   "tag": "v0.9.1",
+   "date": "2027-01-01",
+   "prerelease": true,
+   "title": "An older mod no longer covers a costume the game added later",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "A small release with one fix. It works with game version 2.42.10."
+    },
+    {
+     "kind": "heading",
+     "text": "Fixed"
+    },
+    {
+     "kind": "item",
+     "text": "Some new costumes come inside a character's existing artwork. A mod made before that covered the new costume too, for example the new outfit of New Hire Nebris. The new costume now shows the game's own artwork, and the mod keeps changing the one it was made for."
+    }
+   ]
+  },
+  {
+   "version": "0.9.0",
+   "tag": "v0.9.0",
+   "date": "2026-12-06",
+   "prerelease": true,
+   "title": "Sort mods into folders and manage their storage",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "Mods can now be sorted into folders, and a new page shows what they take on your device."
+    },
+    {
+     "kind": "heading",
+     "text": "New"
+    },
+    {
+     "kind": "item",
+     "text": "Mods can lie in folders inside folders, as deep as you like. Sort them by creator, by month or any way you want."
+    },
+    {
+     "kind": "item",
+     "text": "The Mods tab has a Folders view beside Types. It shows your mods folder as an outline. Each folder shows how many mods it holds and, in green, how many of them are in use."
+    },
+    {
+     "kind": "item",
+     "text": "A mod you move into another folder keeps its switch. A mod that was off stays off."
+    },
+    {
+     "kind": "item",
+     "text": "Settings › Manage Mods Storage shows how much space your mods and their caches take. It lists the mods that are not in use so you can delete them: swipe one, or tap Edit to pick several. Mods in use cannot be deleted there."
+    },
+    {
+     "kind": "item",
+     "text": "Clear Unused Cache on that page frees the cache of every mod that is not in use."
+    },
+    {
+     "kind": "item",
+     "text": "Import Mods has a switch named Activate Imported Mods. Turn it off to add mods without changing what is in use."
+    },
+    {
+     "kind": "heading",
+     "text": "Changed"
+    },
+    {
+     "kind": "item",
+     "text": "Rescan Mods Folder is gone from Settings. Pull down on the Mods tab to rescan."
+    },
+    {
+     "kind": "item",
+     "text": "Deleting a mod also deletes its cache."
+    },
+    {
+     "kind": "heading",
+     "text": "Fixed"
+    },
+    {
+     "kind": "item",
+     "text": "On a Mac, the game could crash at every launch after macOS tried to reopen its window. The loader now keeps that from happening."
+    }
+   ]
+  },
+  {
+   "version": "0.8.2",
+   "tag": "v0.8.2",
+   "date": "2026-12-03",
+   "prerelease": true,
+   "title": "A missing costume is listed in the Characters tab",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "A small release with one fix."
+    },
+    {
+     "kind": "heading",
+     "text": "Fixed"
+    },
+    {
+     "kind": "item",
+     "text": "A costume that a story chapter lends you was missing from the Characters tab. It is listed now, for example Dominant Santa."
+    }
+   ]
+  },
+  {
+   "version": "0.8.1",
+   "tag": "v0.8.1",
+   "date": "2026-11-19",
+   "prerelease": true,
+   "title": "Older mods work on game version 2.39.10",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "Game version 2.39.10 moved to Spine 4.2, which older mods were not made for. The manager now converts them by itself."
+    },
+    {
+     "kind": "heading",
+     "text": "New"
+    },
+    {
+     "kind": "item",
+     "text": "Mods made for Spine 4.1 load on the new game version. They are converted once, in the background."
+    },
+    {
+     "kind": "item",
+     "text": "Such mods are marked Compat in the manager. A mod's page says which Spine it was made for and which one the game uses now."
+    },
+    {
+     "kind": "item",
+     "text": "A Compat filter in the Mods tab lists them."
+    },
+    {
+     "kind": "heading",
+     "text": "Good to know"
+    },
+    {
+     "kind": "item",
+     "text": "A few converted mods can look different in places, because the game's new Spine moves some rigs differently. Ask the mod's creator for an update if one looks wrong."
+    },
+    {
+     "kind": "heading",
+     "text": "Fixed"
+    },
+    {
+     "kind": "item",
+     "text": "The live preview works on game version 2.39.10."
+    }
+   ]
+  },
+  {
+   "version": "0.8.0",
+   "tag": "v0.8.0",
+   "date": "2026-11-14",
+   "prerelease": true,
+   "title": "First beta",
+   "blocks": [
+    {
+     "kind": "text",
+     "text": "This is the first beta version of iBD2ModManager."
+    }
+   ]
+  }
+ ]
+}

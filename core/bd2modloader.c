@@ -2286,6 +2286,10 @@ static void unity_version_probe(void) {
 }
 void bd2_unity_version(char *out, size_t cap) { bd2_lock(); snprintf(out, cap, "%s", g_unity_version); bd2_unlock(); }
 int bd2_special_seen(void) { bd2_lock(); int n = g_special_seen; bd2_unlock(); return n; }
+static void level_mod_skeleton(Il2CppObject *sda, const char *target);
+static void level_frame(void);
+static void level_tick(void);
+static void level_install(const Il2CppImage *game);
 #ifdef BD2_EXT
 #include "private/ext_decl.h"
 #endif
@@ -2786,9 +2790,7 @@ static void dm_swap_graphic(Il2CppObject *self, Il2CppObject *sda, const char *w
         }
     }
     if (note.replaced) swap_log(&note, who, level, extra);
-#ifdef BD2_EXT
-    if (note.name[0]) ext_mod_skeleton(sda, note.name);
-#endif
+    if (note.name[0]) level_mod_skeleton(sda, note.name);
     if (own && !note.replaced) later_forget(sda);   // the asset is the game's
     else if (own && later_learn(sda, own, note.name)) tracks_put(self, sda, t, n_tracks);
     schedule_spine_tweaks(self);
@@ -2809,9 +2811,7 @@ static void dmv_SR_Initialize(Il2CppObject *self, bool overwrite, bool quiet, co
     swap_note_t note; note.replaced = false; note.name[0] = 0;
     if (!valid && sda) replace_spine_data(sda, self, "SkeletonRenderer.Initialize", &note);
     orig(self, overwrite, quiet, mi);
-#ifdef BD2_EXT
-    if (note.name[0]) ext_mod_skeleton(sda, note.name);
-#endif
+    if (note.name[0]) level_mod_skeleton(sda, note.name);
     if (note.replaced) {   // the component parsed the mod's data in that call: did Spine accept it?
         bool ok = *(bool *)((char *)self + R.off_SR_valid);
         swap_log(&note, k == R.SkeletonAnimation ? "SkeletonAnimation.Initialize" : k == R.SkeletonMecanim ? "SkeletonMecanim.Initialize" : "SkeletonRenderer.Initialize", ok ? 0 : 1,
@@ -2822,6 +2822,7 @@ static void dm_Canvas_Tick(const MethodInfo *mi) {
     static atomic_bool logged; if (!atomic_exchange(&logged, true)) { LOG(HOOK, "Canvas.SendWillRenderCanvases: first tick seen (%.1f s after start)", bd2_uptime_s()); unity_version_probe(); }
     g_dm_reg_gen = bd2_reg_generation();   // once a frame: the seen-slot epoch follows every rescan that changed the active set
     if (g_jobs_n || g_force_n) tweaks_tick();
+    level_frame();
 #ifdef BD2_EXT
     ext_frame();
 #endif
@@ -3162,6 +3163,7 @@ static void reconcile_tick(void) {   // main thread, from the canvas tick (both 
     { double fp = mem_log_growth(); mem_limit_tick(fp); mem_trim_tick(fp); mem_history_tick(fp); }
     tex_evict_tick();
     tex_bake_tick();
+    level_tick();
 #ifdef BD2_EXT
     ext_tick();
 #endif
@@ -3297,6 +3299,8 @@ static bool install_data_mode(void) {
     resolve_tables();
     install_lobby_watch();
     install_char_page_watch();
+    const Il2CppImage *game = find_image("Assembly-CSharp.dll");
+    if (game) level_install(game);
 #ifdef BD2_EXT
     ext_install();
 #endif
@@ -3305,6 +3309,26 @@ static bool install_data_mode(void) {
     return ok;
 }
 
+static const char *type_class_name(const void *t) { Il2CppClass *k = t && il2cpp_class_from_type ? il2cpp_class_from_type(t) : NULL; return k ? il2cpp_class_get_name(k) : NULL; }
+static bool col_add(Il2CppObject *o, void *arg) { const MethodInfo *m = obj_method(o, "Add", 1); if (!m) return false; void *a[1] = { arg }; invoke(m, o, a, "Add"); return true; }
+
+static int patch_vslot_all(Il2CppClass *k, const MethodInfo *m, void *replacement, void **orig, const char *label, bd2_hook_id id);   // the core's redirect of every vtable entry that holds a method (defined further down)
+// Redirects the read of a protobuf message (a table's row, a reply): its MergeFrom(CodedInputStream) and InternalMergeFrom.
+// Returns the number of vtable entries redirected, 0 when there is none (the hook's state then says why).
+static int patch_row_read(Il2CppClass *k, void *on_merge, void **merge, void *on_internal, void **internal, bd2_hook_id id) {
+    void *it = NULL; const MethodInfo *m; int n = 0; char label[120]; bool found = false;
+    while (k && (m = il2cpp_class_get_methods(k, &it))) {
+        if (!m->name || il2cpp_method_get_param_count(m) != 1) continue;
+        size_t nl = strlen(m->name); bool in = nl >= 17 && !strcmp(m->name + nl - 17, "InternalMergeFrom");
+        if (!in && (strcmp(m->name, "MergeFrom") || !type_named(il2cpp_method_get_param(m, 0), "Google.Protobuf.CodedInputStream"))) continue;
+        found = true; snprintf(label, sizeof label, "%s.%s", il2cpp_class_get_name(k), in ? "InternalMergeFrom" : "MergeFrom(CodedInputStream)");
+        n += patch_vslot_all(k, m, in ? on_internal : on_merge, in ? internal : merge, label, id);
+    }
+    if (!found) hook_failed(id, BD2_RC_NOT_FOUND);
+    return n;
+}
+
+#include "level.inc"
 #ifdef BD2_EXT
 #include "private/ext_core.inc"   // optional extension, not in this repository (after everything it uses)
 #endif

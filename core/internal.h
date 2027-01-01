@@ -70,11 +70,12 @@ BD2_HIDDEN void bd2_ui_ready_reached(const char *why);
 BD2_HIDDEN const char *bd2_hook_name(int id);   // api.c: the entry point of a bd2_hook_id, for log and Status lines
 
 typedef enum { BD2_HOOK_SG, BD2_HOOK_SR, BD2_HOOK_SA, BD2_HOOK_SM, BD2_HOOK_CANVAS, BD2_HOOK_LOBBY, BD2_HOOK_AGEGATE, BD2_HOOK_IAP, BD2_HOOK_CHARPAGE,
+               BD2_HOOK_LEVEL_ROW, BD2_HOOK_LEVEL_VOICE, BD2_HOOK_LEVEL_SCREEN,
 #ifdef BD2_EXT
 #include "private/ext_hooks.h"
 #endif
                BD2_HOOK_COUNT } bd2_hook_id;
-#define BD2_HOOK_LAST_PUBLIC BD2_HOOK_CHARPAGE   // the entries after it are the extension's
+#define BD2_HOOK_LAST_PUBLIC BD2_HOOK_LEVEL_SCREEN   // the entries after it are the extension's
 #define BD2_RC_NOT_TRIED (-100000)
 #define BD2_RC_DATA (-100001)        // the method's vtable slot or MethodInfo entry was redirected (data mode)
 #define BD2_RC_NOT_FOUND (-100002)   // attempted: the method (or its class) was not found
@@ -95,6 +96,17 @@ typedef struct {
     bool resolve_failed;   // the required classes / methods / fields were not all found: mods off this session
     bool layout_failed;    // with resolve_failed: the engine's records are not the ones this build reads (another engine version)
     char resolve_miss[160];   // the first missing symbol ("class Spine.Unity.SkeletonGraphic", "method SkeletonGraphic.Initialize/1 (present: /2)")
+    // Game Tweaks, read together by the settings page and diagnostics.
+    bool level_hooks, level_pending, level_can_return;
+    int level_saved, level_running, level_voice, level_actor, level_highest, level_reads, level_restated, level_alias;
+    bool level_voice_sel, level_voice_rows, level_voice_set;
+    int level_voice_lang, level_voice_chars, level_voice_chars_fall;
+    int level_voice_named, level_voice_named_fall, level_voice_novel, level_voice_novel_fall;
+    int level_voice_reads, level_voice_cleared, level_read_thread;
+    bool level_dub, level_dub_off, level_dub_screen_hook, level_dub_screen, level_dub_held;
+    int level_dub_lowered, level_dub_raised, level_voice_now;
+    bool actor_show, actor_ok, actor_off, actor_held, level_names_variant;
+    int actor_now, actor_cleared;
 #ifdef BD2_EXT
 #include "private/ext_state.h"
 #endif
@@ -155,6 +167,27 @@ BD2_HIDDEN bd2_tweaks_t *bd2_modfile_load(const char *path, const char *mname); 
 BD2_HIDDEN void bd2_tweaks_free(bd2_tweaks_t *t);
 BD2_HIDDEN bool bd2_tweaks_scene(const bd2_tweaks_t *t);                           // any entry with scene rules
 BD2_HIDDEN bool bd2_pose_is_later(const char *name, char (*have)[64], int n);      // numbered on from the highest of the same name in `have` (_face23_talk after _face19_talk)
+
+// ---- level of expression, voice banks and credits ----
+BD2_HIDDEN int  bd2_level_from_db(void);                                         // level.c: the `resource_level` settings row ("v2" | "v3"; no row = the game's own)
+BD2_HIDDEN bool bd2_level_to_db(int level);
+BD2_HIDDEN bool bd2_actor_names_from_db(void);
+BD2_HIDDEN bool bd2_level_scan_catalog(const char *path, int *n2, int *n3);        // level.c: keys ending in "_v2.prefab" / "_v3.prefab"
+// A voice bank the catalog has a bundle of (level.c): the common banks ("localvoice") and the Secret Event ones
+// ("localvisualnovel"), per sound language ("" Korean, "jp"), names in lower case ("local_common_000201").
+typedef struct { char dir[20], lang[4], name[40]; int64_t r18, store; } bd2_voice_bank_t;   // the sizes of the level's bundle and the store one, -1: no such bundle
+#define BD2_VOICE_BANKS_MAX 640
+BD2_HIDDEN bool bd2_voice_parse_id(const char *s, size_t n, bd2_voice_bank_t *b, bool *r18);   // one bundle address of the catalog
+BD2_HIDDEN int  bd2_voice_scan_catalog(const char *path, bd2_voice_bank_t *out, int cap);      // -1: not read
+BD2_HIDDEN bool bd2_voice_falls(const bd2_voice_bank_t *b);                                    // the level's bank is missing or mostly empty: the store bank is to be used
+BD2_HIDDEN int  bd2_voice_version_now(int voice, bool held, bool screen);                      // what the manager's voice version is to hold: 0, 1, or -1 to leave it
+BD2_HIDDEN int  bd2_actor_names_now(int hidden, bool held, bool show);                         // what the manager's "voice actor names hidden" flag is to hold: 0, 1, or -1 to leave it
+BD2_HIDDEN const bd2_voice_bank_t *bd2_voice_find(const bd2_voice_bank_t *v, int n, const char *lang, const char *dir, const char *name);   // any case
+BD2_HIDDEN int  bd2_voice_pattern(const char *orig, const bd2_voice_bank_t *v, int n, const char *lang, char *out, size_t cap);   // the selector's pattern; -1: the game's own stays
+BD2_HIDDEN size_t bd2_voice_format(const bd2_voice_bank_t *v, int n, char *out, size_t cap);   // the list as text (manager.db)
+BD2_HIDDEN int  bd2_voice_parse(const char *text, bd2_voice_bank_t *out, int cap);
+BD2_HIDDEN void bd2_level_reload(void);                                          // level.inc; any thread: re-read the row
+BD2_HIDDEN bool bd2_level_return(void);                                          // any thread: the game's own return to the title screen, at the next frame
 
 #ifdef BD2_EXT
 #include "private/ext_internal.h"

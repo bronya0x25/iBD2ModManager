@@ -44,6 +44,12 @@ static int phase_moved(void) {
     sh("mv", base, "X", "Y/Z/X");                 // an off mod and an on mod move
     sh("rm -rf", base, "W/b", NULL);                                          // the off twin of an on mod is deleted
     bd2ml_rescan();
+    bd2ml_level_state_t level;
+    bd2ml_level_state(&level);
+    CHECK(level.saved == BD2ML_LEVEL_V3 && level.voice_actor_names, "both Game Tweaks survive a relaunch");
+    CHECK(bd2ml_level_set(BD2ML_LEVEL_STORE), "return to the default level");
+    bd2ml_level_state(&level);
+    CHECK(level.saved == BD2ML_LEVEL_STORE && level.voice_actor_names, "changing the level keeps the voice preference");
     m = find("Y/Z/X/char000930", &found); CHECK(found && !m.enabled, "moved while closed: the off mod stays off");
     m = find("Y/Z/X/char000931", &found); CHECK(found && m.enabled, "moved while closed: the on mod stays on");
     slurp_manager(mj, sizeof mj); CHECK(strstr(mj, "|Y/Z/X/char000930") && !strstr(mj, "|X/char000930"), "moved while closed: the switch is saved under the new path: %s", mj);
@@ -62,6 +68,13 @@ int main(int argc, char **argv) {
         char f[1400]; snprintf(f, sizeof f, "%s/%s.modfile", b, stem); touch(f, "{}");
     }
     int act = bd2ml_rescan();
+    bd2ml_level_state_t level;
+    bd2ml_level_state(&level);
+    CHECK(level.saved == BD2ML_LEVEL_STORE && !level.voice_actor_names, "Game Tweaks start at the game defaults");
+    CHECK(bd2ml_level_set(BD2ML_LEVEL_V3) && bd2ml_voice_actor_names_set(true), "save both Game Tweaks");
+    CHECK(!bd2ml_level_set(3), "reject an unknown expression level");
+    bd2ml_level_state(&level);
+    CHECK(level.saved == BD2ML_LEVEL_V3 && level.voice_actor_names, "the two preferences are independent");
     int found; bd2ml_mod_t m;
     CHECK(act == 6, "active=%d (expected 6: 7 mods, B and C share a name)", act);
     CHECK(bd2ml_list_mods(NULL, 0) == 7, "listed=%d", bd2ml_list_mods(NULL, 0));

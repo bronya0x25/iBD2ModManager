@@ -20,6 +20,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 bd2_state_t bd2_state = {
+    .level_running = -1, .level_voice = -1, .level_highest = -1, .level_actor = -1, .actor_now = -1, .level_voice_now = -1,
     .hook_rc = { [0 ... BD2_HOOK_COUNT - 1] = BD2_RC_NOT_TRIED },
 };
 
@@ -377,6 +378,8 @@ static void ext_status_detail(const bd2_state_t *s, char *b, size_t cap, size_t 
 static const char *const g_hook_names[BD2_HOOK_COUNT] = { "SkeletonGraphic.Rebuild / Update", "SkeletonRenderer.Initialize", "SkeletonAnimation.Initialize",
                                                           "SkeletonMecanim.Initialize", "Canvas.SendWillRenderCanvases", "MenuUI.Init (lobby signal)",
                                                           "NeoAgeServicePlatform_iOS.IsAvailable", "NeoIap.OnInitAsync", "CharUI.SetActive (character page)",
+                                                          "ResourceVersionPolicyTable row read", "VoiceVariantTable row read",
+                                                          "SpineInteractionUI.OnEnable / OnDisable",
 #ifdef BD2_EXT
                                                           BD2_EXT_HOOK_NAMES
 #endif
@@ -503,6 +506,31 @@ char *bd2ml_status_detail(void) {
       int gs = bd2_game_spine(); bd2_reg_summary_t rs; bd2_reg_summary(&rs);
       if (gs) ADD("spine: the game runs Spine %d.%d; %d of %d listed mod(s) are made for an older Spine (%d of them active) and load converted to it; %d such load(s) this session\n", gs / 100, gs % 100, rs.compat, rs.listed, rs.compat_active, bd2_skel_compat_loads());
       else ADD("spine: the game's Spine version is not known yet\n"); }
+    ADD("level of expression: saved %s", s.level_saved == BD2ML_LEVEL_V3 ? "R18" : s.level_saved == BD2ML_LEVEL_V2 ? "V2" : "Default");
+    if (!s.level_hooks) {
+        ADD(", unavailable in this game version\n");
+    } else {
+        ADD(", art %d, voice %d, highest %d%s\n", s.level_running, s.level_voice, s.level_highest,
+            s.level_pending ? ", pending return to title" : "");
+        ADD("level: %d of %d policy rows changed, read on %s, return to title %s, %d animation aliases\n",
+            s.level_restated, s.level_reads, s.level_read_thread == 1 ? "main" : s.level_read_thread == 2 ? "worker" : "no thread yet",
+            s.level_can_return ? "available" : "unavailable", s.level_alias);
+        static const char *const languages[] = { "unknown", "Korean", "English", "Japanese", "Taiwanese", "Chinese" };
+        int lang = s.level_voice_lang;
+        ADD("voice banks: %s, selector %s, using store audio for %d/%d characters, %d/%d named banks, %d/%d scenes\n",
+            languages[lang >= 1 && lang <= 5 ? lang : 0], !s.level_voice_sel ? "unavailable" : s.level_voice_set ? "applied" : "default",
+            s.level_voice_chars_fall, s.level_voice_chars, s.level_voice_named_fall, s.level_voice_named,
+            s.level_voice_novel_fall, s.level_voice_novel);
+        ADD("voice variants: %s, %d rows read, %d flags cleared\n", s.level_voice_rows ? "active" : "unavailable",
+            s.level_voice_reads, s.level_voice_cleared);
+        ADD("dialogue: %s, voice %d%s, scene %s, restored %d times, lowered %d times\n",
+            s.level_dub && !s.level_dub_off ? "available" : "unavailable", s.level_voice_now, s.level_dub_held ? " (store)" : "",
+            !s.level_dub_screen_hook ? "unknown" : s.level_dub_screen ? "open" : "closed", s.level_dub_raised, s.level_dub_lowered);
+    }
+    ADD("voice actor names: %s, %s, game flag %d (%s), current %d%s, cleared %d times\n",
+        s.actor_show ? "always show" : "game default", s.actor_ok && !s.actor_off ? "available" : "unavailable",
+        s.level_actor, s.level_names_variant ? "variant credits" : "hide credits", s.actor_now,
+        s.actor_held ? " (changed)" : "", s.actor_cleared);
 #ifdef BD2_EXT
     {   // the extension writes into a plain buffer; give it room
         size_t need = t.n + 8192; if (need > t.cap) { char *nb = realloc(t.b, need); if (nb) { t.b = nb; t.cap = need; } }
@@ -707,6 +735,29 @@ bool bd2ml_cache_drop_deleted(const char *const *rels, int n, bd2ml_cache_pruned
     else if (r.pages || r.skels) LOG(TEX, "cache: removed %d baked page(s) and %d converted skeleton(s) of %d deleted mod(s), %.1f MiB", r.pages, r.skels, n, (double)r.bytes / 1048576.0);
     if (out) *out = r;
     return ok;
+}
+
+void bd2ml_level_state(bd2ml_level_state_t *out) {
+    if (!out) return;
+    bd2_lock();
+    *out = (bd2ml_level_state_t){
+        .saved = bd2_state.level_saved, .running = bd2_state.level_running, .voice = bd2_state.level_voice,
+        .highest = bd2_state.level_highest, .available = bd2_state.level_hooks, .pending = bd2_state.level_pending,
+        .can_return = bd2_state.level_can_return, .voice_actor_names = bd2_state.actor_show,
+    };
+    bd2_unlock();
+}
+bool bd2ml_level_set(int level) {
+    if (level < BD2ML_LEVEL_STORE || level > BD2ML_LEVEL_V3) return false;
+    if (!bd2_level_to_db(level)) return false;
+    bd2_level_reload();
+    return true;
+}
+bool bd2ml_return_to_title(void) { return bd2_level_return(); }
+bool bd2ml_voice_actor_names_set(bool show) {
+    if (!bd2_db_set("voice_actor_names", show ? "1" : "0")) return false;
+    bd2_level_reload();
+    return true;
 }
 
 #ifdef BD2_EXT

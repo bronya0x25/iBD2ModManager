@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define BD2ML_API_VERSION 25
+#define BD2ML_API_VERSION 26
 
 // ---- paths (all inside the game's sandbox container; created on first use) -------------------------------
 // <HOME>/Documents                        base folder (0.5.1: the app's Documents folder itself, no sub-folder)
@@ -473,6 +473,28 @@ bool bd2ml_cache_prune_unused(bd2ml_cache_pruned_t *out);
 // [any thread] the cache files of mods whose folders were just deleted: `rels` are their keys (bd2ml_mod_t.rel, the
 // folder's path below mods/). A rel whose folder is still there is left out.
 bool bd2ml_cache_drop_deleted(const char *const *rels, int n, bd2ml_cache_pruned_t *out);
+
+// ---- Game Tweaks (API 26) ----
+// The game's level of expression: which of the art variants it ships the game shows, and its voice version. The game's
+// store versions run the first level, its own PC client (the "Original Client") the third. The game reads the level once,
+// while it loads at the title screen, so a saved change applies at the next start or the next return to the title screen.
+enum { BD2ML_LEVEL_STORE = 0,   // the game's own choice for this store version
+       BD2ML_LEVEL_V2 = 1,      // the step between the two
+       BD2ML_LEVEL_V3 = 2 };    // what the Original Client shows, with its voice version
+typedef struct {
+    int saved;        // the level in manager.db (BD2ML_LEVEL_*)
+    int running;      // the level the game runs with now, -1 while the game has not made its level manager yet
+    int voice;        // the voice version the game runs with now (0 the store versions', 1 the Original Client's), -1 unknown
+    int highest;      // the highest level this game content has, -1 while that is not known yet
+    bool available;   // this game version has levels and the loader can set them
+    bool pending;     // the game runs with another level than the saved one: it applies at the title screen
+    bool can_return;  // bd2ml_return_to_title would work now
+    bool voice_actor_names;   // show the usual voice credits at every level
+} bd2ml_level_state_t;
+void bd2ml_level_state(bd2ml_level_state_t *out);   // [any thread]
+bool bd2ml_level_set(int level);                    // [any thread] saves the level (manager.db). False when the write failed
+bool bd2ml_return_to_title(void);                   // [any thread] asks the game for its own return to the title screen, at the next frame. False when unavailable
+bool bd2ml_voice_actor_names_set(bool show);        // [any thread] saved independently of the level, applied during play
 
 #if __has_include("private/ext.h")   // optional extension, not in this repository
 #include "private/ext.h"

@@ -319,6 +319,7 @@ int bd2ml_rescan(void) {
     int n_added = 0, n_removed = 0, n_changed = 0, n_on = 0, n_off = 0;
     const char *mods = bd2ml_mods_dir();
     mkdir(bd2ml_base_dir(), 0755); mkdir(mods, 0755);
+    bd2_level_reload();
 #ifdef BD2_EXT
     bd2_ext_reload();   // the extension's settings live in manager.db too
 #endif

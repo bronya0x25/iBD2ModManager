@@ -39,6 +39,11 @@ int bd2_mod_skel_version(const char *folder) {   // the test's convention: a fil
     snprintf(p, sizeof p, "%s/spine42", folder); return access(p, F_OK) == 0 ? 402 : 0;
 }
 int bd2_skel_compat_loads(void) { return 0; }
+void bd2_level_reload(void) {
+    bd2_state.level_saved = bd2_level_from_db();
+    bd2_state.actor_show = bd2_actor_names_from_db();
+}
+bool bd2_level_return(void) { return false; }
 #ifdef BD2_EXT
 #include "private/regtest_stubs.inc"   // optional extension, not in this repository
 #endif

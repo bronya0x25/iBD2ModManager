@@ -55,10 +55,11 @@ enum UIPrefs {
     static let supportPrompted = "ui.support_prompted"
     /// The folder the Import page's pickers open in: where the last picked files or folder came from (a path; 0.7.1).
     static let importFolder = "ui.import_folder"
-    /// The update check (UpdateCheck): when it last succeeded (ISO 8601), the ETag of versions.json, versions.json as
+    /// The update check (UpdateCheck): when it last succeeded (ISO 8601), the site and ETag of versions.json, the file as
     /// fetched (so Settings and the sheet work offline), and the newest version whose sheet was dismissed (it shows
     /// again only for a newer one).
     static let updateChecked = "ui.update_checked"
+    static let updateSite = "ui.update_site"
     static let updateETag = "ui.update_etag"
     static let updateManifest = "ui.update_manifest"
     static let updateDismissed = "ui.update_dismissed"
@@ -67,7 +68,7 @@ enum UIPrefs {
     static let all = [language, tab, logLevel, charactersModdedOnly, modsView, modsOpenFolders, hideButton, buttonX,
                       buttonY, hintShown, toggleShortcut, toggleGesture, knownMods, archiveFailures, skipDuplicates, activateImported,
                       modHashes, importLog, agreementAt, supportSince, supportActiveSeconds, supportPrompted, importFolder,
-                      updateChecked, updateETag, updateManifest, updateDismissed]
+                      updateChecked, updateSite, updateETag, updateManifest, updateDismissed]
 }
 
 /// System colors only, so light/dark mode and increased contrast work everywhere.

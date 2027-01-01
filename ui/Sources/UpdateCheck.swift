@@ -6,11 +6,9 @@
 //     fires as the app comes back),
 //   * and when the app becomes active, if the last successful check is 12 hours old or more. After a failure the next
 //     try waits for an activation at least an hour later (or the 12-hour timer).
-// The request is a plain GET over an ephemeral URLSession: no cookies, no cache, no credentials, a fixed User-Agent
-// and Accept-Language, nothing about the player or the device. If-None-Match carries the stored ETag, the timeout is
-// 15 s. manager.db keeps the time of the last successful check (`ui.update_checked`), the ETag (`ui.update_etag`), the
-// manifest as fetched (`ui.update_manifest`, so Settings and the sheet work offline and after a relaunch) and the
-// newest version whose sheet was dismissed (`ui.update_dismissed`).
+// UpdateFeed tries GitLab first and GitHub only on failure. Both requests share one check, including any manual
+// tap that joins it. Each GET has a 15 s timeout, fixed headers and no cookies, credentials or URL cache.
+// manager.db keeps the last successful check, its manifest, site and ETag, and the newest dismissed version.
 //
 // "Newer" means every release above BD2UIInfo.version (numeric x.y.z), newest first. While one is known, Settings shows
 // an Update Available row. The sheet (UpdateSheetController) shows once per new version and only over the open panel,
@@ -35,32 +33,15 @@ import UIKit
 final class UpdateCheck {
     static let shared = UpdateCheck()
 
-    static let manifestURL = ProjectSite.gitlab.manifestURL
     private static let launchDelay: TimeInterval = 3
     private static let interval: TimeInterval = 12 * 3600
     private static let retryAfterFailure: TimeInterval = 3600
-    private static let timeout: TimeInterval = 15
-    /// A larger answer is not a versions.json.
-    private static let maxBytes = 2 << 20
     /// A manual check's spinner turns at least this long, then its answer comes.
     private static let manualMinSpin: TimeInterval = 0.8
     /// The preview's stand-in for a manual check's request.
     private static let previewDelay: TimeInterval = 1.5
     /// A sheet that a manual check made due shows this long after its toast.
     private static let sheetAfterToast: TimeInterval = 1.0
-
-    private static let session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.httpCookieAcceptPolicy = .never
-        c.httpShouldSetCookies = false
-        c.httpCookieStorage = nil
-        c.urlCredentialStorage = nil
-        c.urlCache = nil
-        c.requestCachePolicy = .reloadIgnoringLocalCacheData
-        c.timeoutIntervalForRequest = timeout
-        c.timeoutIntervalForResource = timeout
-        return URLSession(configuration: c)
-    }()
 
     /// The version this manager is (and its loader: they are one dylib).
     static var current: ReleaseVersion? { ReleaseVersion(BD2UIInfo.version) }
@@ -69,8 +50,7 @@ final class UpdateCheck {
     private(set) var newer: [UpdateManifest.Release] = []
     var latest: UpdateManifest.Release? { newer.first }
 
-    /// The manifest in effect: the last one fetched (from manager.db at launch), or the preview's sample.
-    private var manifest: UpdateManifest?
+    private var feed: UpdateFeed?
     private let preview: Bool
     /// The preview's stand-in for `ui.update_dismissed` (nothing is stored there).
     private var previewDismissed: String?
@@ -115,18 +95,22 @@ final class UpdateCheck {
             if let c = Self.current { apply(UpdateManifest.sample(above: c)) }
         } else if let text = Prefs.string(UIPrefs.updateManifest) {
             do {
-                apply(try UpdateManifest(data: Data(text.utf8)))
+                // Before the GitHub mirror every stored manifest came from GitLab.
+                let site = Prefs.string(UIPrefs.updateSite).flatMap(ProjectSite.init(rawValue:)) ?? .gitlab
+                let stored = try UpdateFeed(site: site, etag: Prefs.string(UIPrefs.updateETag), text: text)
+                feed = stored
+                apply(stored.manifest)
             } catch {
                 Core.log(.ui, "update: the stored versions.json is not readable (\(UpdateManifest.describe(error))); dropped",
                          level: .warning)
                 Prefs.set(UIPrefs.updateManifest, nil)
                 Prefs.set(UIPrefs.updateETag, nil)
+                Prefs.set(UIPrefs.updateSite, nil)
             }
         }
     }
 
     private func apply(_ m: UpdateManifest) {
-        manifest = m
         let list = Self.current.map { m.newer(than: $0) } ?? []
         let changed = list.map(\.version) != newer.map(\.version)
         newer = list
@@ -187,14 +171,14 @@ final class UpdateCheck {
 
     /// Where the update comes from, in the browser: Settings › Update Available and the sheet's Get the Update.
     /// iPhone / iPad: the patcher page (patch the IPA again). Mac: the new release's page (the zip with bd2inject.py).
-    func openPatcherPage(from source: String) {
-        let known = latest.map { "\($0.version) available" } ?? "no update known"
-        if ModStore.isMac, let v = latest?.version {
-            Core.log(.ui, "\(source): opening the release page of \(v)")
-            ModStore.shared.openWebPage(ProjectSite.gitlab.releaseURL(v))
+    func openUpdate(from source: String) {
+        let site = feed?.site ?? .gitlab
+        if ModStore.isMac, let version = latest?.version {
+            Core.log(.ui, "\(source): opening the \(site.rawValue) release of \(version)")
+            ModStore.shared.openWebPage(site.releaseURL(version))
         } else {
-            Core.log(.ui, "\(source): opening the patcher page (\(known))")
-            ModStore.shared.openWebPage(ProjectSite.gitlab.patcherURL)
+            Core.log(.ui, "\(source): opening the patcher on \(site.rawValue)")
+            ModStore.shared.openWebPage(site.patcherURL)
         }
     }
 
@@ -220,63 +204,30 @@ final class UpdateCheck {
         inFlight = true
         timer?.invalidate()
         timer = nil
-        var req = URLRequest(url: Self.manifestURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
-        req.httpMethod = "GET"
-        req.httpShouldHandleCookies = false
-        req.setValue("iBD2ModManager", forHTTPHeaderField: "User-Agent")
-        req.setValue("en", forHTTPHeaderField: "Accept-Language")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        // only with a manifest to fall back on: a 304 says "the one you have"
-        let etag = manifest == nil ? nil : Prefs.string(UIPrefs.updateETag)
-        if let e = etag { req.setValue(e, forHTTPHeaderField: "If-None-Match") }
         let started = CACurrentMediaTime()
-        Self.session.dataTask(with: req) { data, response, error in
-            let http = response as? HTTPURLResponse
-            let answer = Answer(status: http?.statusCode ?? 0, etag: http?.value(forHTTPHeaderField: "ETag"), data: data,
-                                error: error.map(UpdateCheck.describe), conditional: etag != nil,
-                                ms: Int((CACurrentMediaTime() - started) * 1000))
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { UpdateCheck.shared.finished(reason: reason, answer) }
+        Task {
+            defer {
+                inFlight = false
+                schedule(after: Self.interval, reason: "12 h timer")
             }
-        }.resume()
-    }
+            var context: String {
+                let joined = manual.flatMap { $0.joined ? " + manual from \($0.source)" : nil } ?? ""
+                return "\(reason)\(joined), \(Int((CACurrentMediaTime() - started) * 1000)) ms"
+            }
 
-    private struct Answer: Sendable {
-        let status: Int
-        let etag: String?
-        let data: Data?
-        let error: String?
-        let conditional: Bool
-        let ms: Int
-    }
-
-    private func finished(reason: String, _ a: Answer) {
-        inFlight = false
-        schedule(after: Self.interval, reason: "12 h timer")
-        // a manual check that came while this one was in flight waited for it: "launch + manual from settings"
-        let joined = manual.flatMap { $0.joined ? " + manual from \($0.source)" : nil } ?? ""
-        let what = "\(reason)\(joined), \(a.ms) ms"
-        if let e = a.error { return failed(what, e) }
-        switch a.status {
-        case 304 where a.conditional:
-            succeeded(what, "versions.json not modified since the last check")
-        case 200:
-            guard let d = a.data, !d.isEmpty else { return failed(what, "HTTP 200 with an empty body") }
-            guard d.count <= Self.maxBytes else { return failed(what, "HTTP 200 with \(d.count / 1024) KiB, too large for versions.json") }
-            let m: UpdateManifest
             do {
-                m = try UpdateManifest(data: d)
+                let result = try await UpdateFeed.fetch(cached: feed) { error in
+                    Core.log(.ui, "update: GitLab failed (\(Self.describe(error))), trying GitHub", level: .warning)
+                }
+                feed = result
+                Prefs.set(UIPrefs.updateManifest, result.text)
+                Prefs.set(UIPrefs.updateSite, result.site.rawValue)
+                Prefs.set(UIPrefs.updateETag, result.etag)
+                apply(result.manifest)
+                succeeded(context, "\(result.site.rawValue), \(result.manifest.releases.count) release(s)")
             } catch {
-                return failed(what, "versions.json not readable (\(UpdateManifest.describe(error)))")
+                failed(context, "GitHub: \(Self.describe(error))")
             }
-            guard let text = String(data: d, encoding: .utf8) else { return failed(what, "versions.json is not UTF-8") }
-            Prefs.set(UIPrefs.updateManifest, text)
-            Prefs.set(UIPrefs.updateETag, a.etag)
-            apply(m)
-            succeeded(what, "versions.json \(max(1, (d.count + 1023) / 1024)) KiB, \(m.releases.count) release(s)"
-                      + (a.etag == nil ? ", no ETag" : ""))
-        default:
-            failed(what, "HTTP \(a.status)")
         }
     }
 
@@ -290,7 +241,7 @@ final class UpdateCheck {
     private func failed(_ what: String, _ why: String) {
         lastFailure = Date()
         Core.log(.ui, "update: check (\(what)) failed: \(why); the next try comes at an activation an hour from now or later"
-                 + (manifest == nil ? "" : ", meanwhile the stored versions.json stands (\(verdict()))"), level: .warning)
+                 + (feed == nil ? "" : ", meanwhile the stored versions.json stands (\(verdict()))"), level: .warning)
         answerManual(ok: false)
     }
 
@@ -351,6 +302,8 @@ final class UpdateCheck {
 
     /// An error of the request in English, for the log.
     nonisolated static func describe(_ error: Error) -> String {
+        if let e = error as? UpdateFeed.InvalidResponse { return e.reason }
+        if error is UpdateManifest.ParseError { return "versions.json not readable (\(UpdateManifest.describe(error)))" }
         let ns = error as NSError
         guard ns.domain == NSURLErrorDomain else { return Core.describe(error) }
         let text: String
@@ -390,7 +343,7 @@ final class UpdateCheck {
         guard force || (sheetDue && !PanelRoute.isDriving) else { return }
         let vc = UpdateSheetController.make(
             current: BD2UIInfo.version, releases: newer,
-            get: { UpdateCheck.shared.openPatcherPage(from: "update") },
+            get: { UpdateCheck.shared.openUpdate(from: "update") },
             finished: { UpdateCheck.shared.sheetFinished($0) })
         guard OverlayManager.shared.presentUpdateSheet(vc) else { return }
         sheet = vc

@@ -3,7 +3,7 @@
 //                and its loader are one dylib with one number; the core's loader version is added only if it ever
 //                differs; its trailing button checks for updates now, UpdateCheck.checkNow, a spinner in its place
 //                until the answer comes as a toast), Update Available while UpdateCheck knows a newer version (tap →
-//                the patcher page),
+//                the patcher on iPhone or iPad, the release on Mac),
 //                Language (Automatic
 //                = the game's language once the core knows it; LanguageViewController), Mods Folder (Finder under
 //                PlayCover, the Files app on iPhone / iPad), Status
@@ -122,7 +122,7 @@ final class SettingsViewController: FormViewController {
             r.symbol = "arrow.down"
             r.tile = .systemBlue
             r.accessory = .external
-            r.action = { UpdateCheck.shared.openPatcherPage(from: "settings") }
+            r.action = { UpdateCheck.shared.openUpdate(from: "settings") }
             update = r
         }
 

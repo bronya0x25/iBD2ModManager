@@ -27,8 +27,8 @@ clang -O1 -Wall -I"$CORE" "$HERE/memlimit_test.c" "$CORE/memlimit.c" -o "$OUT/me
 # the Logs page's parser (ui/Sources/LogLine.swift, Foundation only) on the host, with the three-generation fixture
 xcrun swiftc -parse-as-library -O "$HERE/logline_test.swift" "$HERE/../ui/Sources/LogLine.swift" -o "$OUT/logline_test"
 "$OUT/logline_test" "$HERE/log3gen.txt"
-# the update check's reading of versions.json (ui/Sources/UpdateManifest.swift, Foundation only)
-xcrun swiftc -parse-as-library -O "$HERE/update_test.swift" "$HERE/../ui/Sources/UpdateManifest.swift" -o "$OUT/update_test"
+# update manifest parsing and mirror fallback
+xcrun swiftc -parse-as-library -O "$HERE/update_test.swift" "$HERE/../ui/Sources/"{ProjectSite,UpdateManifest,UpdateFeed}.swift -o "$OUT/update_test"
 "$OUT/update_test"
 # the Mods tab's folder outline (ui/Sources/ModTree.swift, Foundation only)
 xcrun swiftc -parse-as-library -O "$HERE/modtree_test.swift" "$HERE/../ui/Sources/ModTree.swift" -o "$OUT/modtree_test"

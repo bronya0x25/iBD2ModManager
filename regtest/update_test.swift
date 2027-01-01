@@ -1,8 +1,5 @@
-// The update check's reading of versions.json (ui/Sources/UpdateManifest.swift) on the host: release numbers, the
-// site's schema-1 shape with unknown fields, entries and blocks it skips, other schemas and broken files, "newer than",
-// and the preview hosts' sample.
-//   xcrun swiftc -parse-as-library regtest/update_test.swift ui/Sources/UpdateManifest.swift -o update_test
-//   ./update_test
+// Host-side tests of versions.json, version ordering, and GitLab to GitHub failover.
+//   xcrun swiftc -parse-as-library regtest/update_test.swift ui/Sources/{ProjectSite,UpdateManifest,UpdateFeed}.swift -o update_test
 import Foundation
 
 @main
@@ -17,7 +14,48 @@ enum UpdateTest {
 
     static func parse(_ json: String) -> Result<UpdateManifest, Error> { Result { try UpdateManifest(data: Data(json.utf8)) } }
 
-    static func main() {
+    static func updateSites(_ json: String) async throws {
+        let lab = ProjectSite.gitlab, hub = ProjectSite.github
+        check(lab.repositoryURL.absoluteString == "https://bronya0x25.gitlab.io/iBD2ModManager/source"
+              && lab.releaseURL("0.8.0").absoluteString == "https://bronya0x25.gitlab.io/iBD2ModManager/release/v0.8.0", "GitLab Pages redirects")
+        check(hub.repositoryURL.absoluteString == "https://github.com/bronya0x25/iBD2ModManager"
+              && hub.releaseURL("0.8.0").absoluteString == "https://github.com/bronya0x25/iBD2ModManager/releases/tag/v0.8.0",
+              "GitHub repository and release links")
+
+        var requests: [URLRequest] = []
+        func fetch(_ cache: UpdateFeed?, gitlab: Int, github: Int = 200, gitlabBody: String? = nil) async throws -> UpdateFeed {
+            requests = []
+            return try await UpdateFeed.fetch(cached: cache, load: { request in
+                requests.append(request)
+                let url = request.url!
+                let status = url == lab.manifestURL ? gitlab : github
+                if status == 0 { throw URLError(.timedOut) }
+                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["ETag": url.host!])!
+                let body = url == lab.manifestURL ? gitlabBody ?? json : json
+                return (Data(body.utf8), response)
+            }, onFallback: { _ in })
+        }
+
+        let primary = try await fetch(nil, gitlab: 200)
+        check(primary.site == lab && requests.map(\.url) == [lab.manifestURL], "GitLab success skips GitHub")
+        let unchanged = try await fetch(primary, gitlab: 304)
+        check(unchanged.site == lab && requests.count == 1, "GitLab 304 uses its cached file")
+        let mirror = try await fetch(primary, gitlab: 0)
+        check(requests.map(\.url) == [lab.manifestURL, hub.manifestURL] && mirror.site == hub
+              && mirror.manifest.releases.first?.version == "0.8.0", "timeout uses GitHub even when the file names GitLab")
+        check(requests.map { $0.value(forHTTPHeaderField: "If-None-Match") } == [primary.etag, nil], "GitLab ETag stays on GitLab")
+        let reused = try await fetch(mirror, gitlab: 503, github: 304)
+        check(reused.site == hub && requests.map { $0.value(forHTTPHeaderField: "If-None-Match") } == [nil, mirror.etag],
+              "retry GitLab first, then reuse GitHub's cached file on 304")
+        let malformed = try await fetch(primary, gitlab: 200, gitlabBody: "<html>")
+        check(malformed.site == hub, "an unreadable response also falls back")
+        let restored = try await fetch(mirror, gitlab: 200)
+        check(restored.site == lab && requests.count == 1, "GitLab takes over when it recovers")
+        let failure = try? await fetch(mirror, gitlab: 304, github: 502)
+        check(failure == nil && requests.count == 2, "unconditional 304 and a failed mirror fail the check")
+    }
+
+    static func main() async throws {
         // ---- release numbers
         check(v("0.10.0") > v("0.9.9") && v("1.0.0") > v("0.99.99") && v("0.7.1") > v("0.7.0"), "numeric order")
         check(v("0.7.0") == v("0.7.0") && !(v("0.7.0") < v("0.7.0")), "equal")
@@ -38,6 +76,7 @@ enum UpdateTest {
           {"version":"0.7.1","tag":"v0.7.1","prerelease":true},
           {"version":"nightly","tag":"nightly","title":"skipped"}]}
         """
+        try await updateSites(site)
         switch parse(site) {
         case .success(let m):
             check(m.releases.map(\.version) == ["0.8.0", "0.7.1", "0.7.0"], "site: releases newest first, 'nightly' skipped")
